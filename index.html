@@ -730,6 +730,31 @@ textarea.inp{min-height:84px;resize:vertical}
 @media (min-width:640px){ .tiles{grid-template-columns:repeat(3,minmax(0,1fr))} }
 @media (prefers-reduced-motion: reduce){ .spin{animation:none} .uf{transition:none} }
 
+
+/* lembretes */
+.pg-act{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+a.btn{text-decoration:none}
+.banner.lbb{align-items:flex-start;flex-wrap:wrap;row-gap:4px}
+.banner.lbb p{flex:1 1 200px}
+.banner.lbb .lb-mais{opacity:.85}
+.lbs{margin-top:16px}
+.lbs h4{margin:0 0 8px;font:600 14px/1.2 var(--f-head);text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2)}
+.lbs h4.atr{color:var(--danger)}
+.lbi{display:flex;align-items:flex-start;gap:8px;padding:8px 10px 8px 6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin-bottom:8px}
+.lbi.atr{border-color:var(--danger);box-shadow:inset 3px 0 0 var(--danger)}
+.lbc{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--ink-2);background:none;border:0}
+.lbc svg{width:26px;height:26px}
+.lbi.ok .lbc{color:var(--ok)}
+.lbt{flex:1;min-width:0;padding-top:10px}
+.lbt b{display:block;font-weight:600;overflow-wrap:anywhere}
+.lbt span{display:block;font-size:13px;color:var(--ink-2);margin-top:2px}
+.lbi.ok .lbt b{text-decoration:line-through;color:var(--ink-2);font-weight:500}
+.lbx{flex:none;width:40px;height:44px;display:grid;place-items:center;color:var(--ink-2);background:none;border:0}
+.lbdel{display:flex!important;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px!important}
+.lbf summary{cursor:pointer;font-weight:600;color:var(--ink-2);padding:10px 0;list-style:none}
+.lbf summary::-webkit-details-marker{display:none}
+.lbf summary::before{content:"\25B8  "}
+.lbf[open] summary::before{content:"\25BE  "}
 </style>
 </head>
 <body>
@@ -752,6 +777,6 @@ textarea.inp{min-height:84px;resize:vertical}
 <section class="ov" id="detail" hidden aria-label="Área"></section>
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript>Ative o JavaScript para usar o Caderno de Campo.</noscript>
-<script type="module" src="app.js?v=2026.11.29-0850"></script>
+<script type="module" src="app.js?v=2026.11.29-1214"></script>
 </body>
 </html>
