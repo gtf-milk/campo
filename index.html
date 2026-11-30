@@ -760,6 +760,17 @@ a.btn{text-decoration:none}
 .lbf summary::-webkit-details-marker{display:none}
 .lbf summary::before{content:"\25B8  "}
 .lbf[open] summary::before{content:"\25BE  "}
+.lbh{position:relative;padding:0!important;width:38px;justify-content:center}
+.lbh span{display:none}
+.lbh.on{background:var(--gold,#E3B23C);color:var(--on-gold,#1E3A2B)}
+.lbh .lbn{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#D64545;color:#fff;font-size:11.5px;font-weight:700;display:grid;place-items:center;line-height:1;box-shadow:0 0 0 2px var(--brand,#1E3A2B)}
+@media (max-width:419px){.top .sync span,.top .sync{font-size:12px}.top .sync{padding:7px 9px}}
+.lbag{display:inline-flex!important;align-items:center;gap:6px;margin-top:8px!important;padding:7px 12px;border-radius:999px;background:#FFF1CC;color:#6B4E00!important;font-size:13.5px!important;font-weight:600;text-decoration:none;width:auto!important}
+.lbag.ok{background:#E3F1E7;color:#22613A!important}
+.lbag svg,.lbag .ic{width:16px;height:16px}
+.lbag-card{border:2px solid var(--gold,#E3B23C)}
+.lbag-card p{margin:0 0 12px;line-height:1.4}
+.lbag-card .btn.gold{display:flex;justify-content:center;text-decoration:none}
 </style>
 </head>
 <body>
@@ -768,6 +779,7 @@ a.btn{text-decoration:none}
   <header class="top">
     <div class="mark" aria-hidden="true">GTF</div>
     <div class="ttl"><h1>Caderno de campo</h1><p>GTF Milk<span id="who"></span></p></div>
+    <button class="hbtn lbh" id="lbh" data-act="lb-abrir" aria-label="Lembretes" hidden></button>
     <button class="sync" id="sync" data-act="nav" data-v="cadastros" aria-label="Situação do envio"></button>
     <button class="hbtn" id="hb" data-act="nav" data-v="cadastros" aria-label="Conta"></button>
   </header>
@@ -782,6 +794,6 @@ a.btn{text-decoration:none}
 <section class="ov" id="detail" hidden aria-label="Área"></section>
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript>Ative o JavaScript para usar o Caderno de Campo.</noscript>
-<script type="module" src="app.js?v=2026.11.29-2105"></script>
+<script type="module" src="app.js?v=2026.11.29-2126"></script>
 </body>
 </html>
