@@ -737,8 +737,11 @@ a.btn{text-decoration:none}
 .mdbar{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden}
 .mdbar i{display:block;height:100%;background:var(--ok)}
 .lbs ~ .note .ic,.card-b > .note > .ic{vertical-align:-3px;margin-right:4px}
-.banner.lbb{align-items:flex-start;flex-wrap:wrap;row-gap:4px}
-.banner.lbb p{flex:1 1 200px}
+.banner.lbb{align-items:center;flex-wrap:nowrap;padding-block:4px}
+.banner.lbb p{flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.banner.lbb .oco-bt{display:flex;align-items:center;gap:6px;flex:none}
+.banner.lbb .lbb-x{text-decoration:none;display:grid;place-items:center;width:32px;height:32px;padding:0;opacity:.8}
+.banner.lbb .lbb-x svg,.banner.lbb .lbb-x .ic{width:16px;height:16px}
 .banner.lbb .lb-mais{opacity:.85}
 .lbs{margin-top:16px}
 .lbs h4{margin:0 0 8px;font:600 14px/1.2 var(--f-head);text-transform:uppercase;letter-spacing:.05em;color:var(--ink-2)}
@@ -769,6 +772,9 @@ a.btn{text-decoration:none}
 .lbag.ok{background:#E3F1E7;color:#22613A!important}
 .lbag svg,.lbag .ic{width:16px;height:16px}
 .lbag-card{border:2px solid var(--gold,#E3B23C)}
+.lbnovo{display:flex;width:100%;justify-content:center;margin:0 0 14px}
+.lbav{margin-top:18px}
+.lbav>.card{margin-top:6px}
 .lbag-card p{margin:0 0 12px;line-height:1.4}
 .lbag-card .btn.gold{display:flex;justify-content:center;text-decoration:none}
 </style>
@@ -794,6 +800,6 @@ a.btn{text-decoration:none}
 <section class="ov" id="detail" hidden aria-label="Área"></section>
 <div class="toast" id="toast" role="status" hidden></div>
 <noscript>Ative o JavaScript para usar o Caderno de Campo.</noscript>
-<script type="module" src="app.js?v=2026.11.29-2126"></script>
+<script type="module" src="app.js?v=2026.11.29-2132"></script>
 </body>
 </html>
