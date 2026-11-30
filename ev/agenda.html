@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Aviso na agenda · Caderno de campo</title>
+<style>
+body{margin:0;padding:28px 22px;font-family:-apple-system,system-ui,sans-serif;background:#1E3A2B;color:#fff}
+h1{font-size:15px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.75;margin:0 0 14px}
+.c{background:#fff;color:#1E3A2B;border-radius:16px;padding:18px;margin-bottom:18px}
+.c b{display:block;font-size:19px;line-height:1.3;overflow-wrap:anywhere}
+.c span{display:block;margin-top:6px;font-size:15px;color:#4a5a50}
+button{display:block;width:100%;border:0;border-radius:14px;padding:17px;font-size:17px;font-weight:700;background:#E3B23C;color:#1E3A2B}
+button:disabled{opacity:.6}
+p{font-size:15px;line-height:1.45;opacity:.9}
+.ok{background:rgb(255 255 255 / .1);border-radius:12px;padding:12px 14px;font-size:14px}
+</style>
+</head>
+<body>
+<h1>Caderno de campo · GTF Milk</h1>
+<div class="c"><b id="t">…</b><span id="q"></span></div>
+<button id="go" disabled>Preparando…</button>
+<p>Na próxima tela, toque em <b>Adicionar à agenda</b> (ou <b>Adicionar tudo</b>). Depois é só voltar para o app.</p>
+<p class="ok" id="off"></p>
+<script src="ics.js"></script>
+<script>
+const sp = new URLSearchParams(location.hash.slice(1)), $ = id => document.getElementById(id), btn = $('go');
+const P = gtfIcsParams(sp), AV = !P && gtfIcsAvisoParam(sp);
+if (P) { const [y, mo, d] = P.d.split('-'); $('t').textContent = P.t; $('q').textContent = 'Avisar em ' + d + '/' + mo + '/' + y + ' às ' + P.h; }
+else if (AV) { $('t').textContent = 'Aviso diário: ver os lembretes'; $('q').textContent = 'Todo dia às ' + AV; }
+else { $('t').textContent = 'Nada para pôr na agenda'; $('q').textContent = 'Volte ao app e toque de novo no botão do aviso.'; }
+const destino = () => P ? 'lembrete.ics?' + new URLSearchParams(P).toString() : 'aviso.ics?h=' + encodeURIComponent(AV);
+function ativo(r) {
+  return new Promise((res, rej) => {
+    if (r.active) return res();
+    const w = r.installing || r.waiting; if (!w) return rej();
+    w.addEventListener('statechange', () => { if (w.state === 'activated') res(); });
+    setTimeout(() => (r.active ? res() : rej()), 8000);
+  });
+}
+let pronto = false;
+(async () => {
+  if (!P && !AV) return;
+  try {
+    if (!('serviceWorker' in navigator)) throw 0;
+    const r = await navigator.serviceWorker.register('sw.js', { scope: './' });
+    await ativo(r); pronto = true;
+    $('off').textContent = 'Este iPhone já está pronto: da próxima vez funciona mesmo sem internet.';
+  } catch (e) { $('off').textContent = ''; }
+  btn.disabled = false; btn.textContent = 'Adicionar à agenda do iPhone';
+})();
+btn.addEventListener('click', () => {
+  if (pronto) location.href = destino();
+  else location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(P ? gtfIcs(P) : gtfIcsDaily(AV));
+});
+</script>
+</body>
+</html>

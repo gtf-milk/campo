@@ -22,3 +22,16 @@ function gtfIcs(p) {
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(p.t), 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'];
   return L.map(fold).join('\r\n') + '\r\n';
 }
+
+// Aviso diário (repete todo dia) na hora escolhida
+function gtfIcsAvisoParam(sp) { const h = sp.get('aviso') || sp.get('h') || ''; return /^\d\d:\d\d$/.test(h) ? h : null; }
+function gtfIcsDaily(h) {
+  const H = h.replace(':', ''), now = new Date(), d = new Date(now.getTime() - 3 * 3600e3 + 86400e3);   // começa amanhã (horário de Brasília)
+  const D = d.toISOString().slice(0, 10).replace(/-/g, ''), st = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GTF Milk//Caderno de campo//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'BEGIN:VTIMEZONE', 'TZID:America/Sao_Paulo', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:-0300', 'TZOFFSETTO:-0300', 'TZNAME:-03', 'END:STANDARD', 'END:VTIMEZONE',
+    'BEGIN:VEVENT', 'UID:lembretes-diarios-' + H + '@gtf-milk.github.io', 'DTSTAMP:' + st, 'DTSTART;TZID=America/Sao_Paulo:' + D + 'T' + H + '00', 'DURATION:PT5M', 'RRULE:FREQ=DAILY',
+    'SUMMARY:Ver os lembretes do dia', 'DESCRIPTION:Abrir o Caderno de campo. Lembretes não marcados continuam aparecendo até serem feitos.',
+    'URL:https://gtf-milk.github.io/campo/', 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Ver os lembretes do dia', 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
+}
