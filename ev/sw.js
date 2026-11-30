@@ -1,6 +1,6 @@
 // Funciona sem internet depois da primeira vez: guarda a página da agenda e monta os arquivos de aviso aqui
 // mesmo no celular (o texto do lembrete não sai do aparelho).
-const C = 'gtf-ev-2';
+const C = 'gtf-ev-3';
 const FILES = ['./agenda.html', './ics.js'];
 importScripts('ics.js');
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

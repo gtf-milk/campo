@@ -15,14 +15,34 @@ button{display:block;width:100%;border:0;border-radius:14px;padding:17px;font-si
 button:disabled{opacity:.6}
 p{font-size:15px;line-height:1.45;opacity:.9}
 .ok{background:rgb(255 255 255 / .1);border-radius:12px;padding:12px 14px;font-size:14px}
+.sec{background:transparent;color:#fff;border:1.5px solid rgb(255 255 255 / .45);margin-top:12px;font-weight:600}
+.done{display:none}
+body.fim .passo{display:none} body.fim .done{display:block}
+.chk{width:64px;height:64px;border-radius:50%;background:#4CAF6E;display:grid;place-items:center;margin:6px 0 14px}
+.chk svg{width:36px;height:36px}
+h2{font-size:24px;margin:0 0 8px}
+.volta{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 6px) 14px 8px;background:#E3B23C;color:#1E3A2B;font-size:15px;font-weight:700;display:none}
+body.fim .volta{display:block}
+body.fim{padding-top:64px}
 </style>
 </head>
 <body>
 <h1>Caderno de campo · GTF Milk</h1>
 <div class="c"><b id="t">…</b><span id="q"></span></div>
+<div class="volta">↖ Para voltar ao app, toque em <u>◀ GTF Campo</u> aqui em cima</div>
+<div class="passo">
 <button id="go" disabled>Preparando…</button>
-<p>Na próxima tela, toque em <b>Adicionar à agenda</b> (ou <b>Adicionar tudo</b>). Depois é só voltar para o app.</p>
+<p>Na próxima tela, toque em <b>Adicionar à agenda</b> (ou <b>Adicionar tudo</b>).</p>
 <p class="ok" id="off"></p>
+</div>
+<div class="done">
+<div class="chk"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+<h2>Pronto!</h2>
+<p>Se você tocou em <b>Adicionar</b>, o aviso já está salvo na agenda do iPhone e vai tocar na hora certa.</p>
+<button id="ver">Conferir na agenda</button>
+<button class="sec" id="de-novo">Não apareceu a agenda? Tentar de novo</button>
+<p>Para voltar ao Caderno de campo, toque em <b>◀ GTF Campo</b>, no canto de cima à esquerda da tela.</p>
+</div>
 <script src="ics.js"></script>
 <script>
 const sp = new URLSearchParams(location.hash.slice(1)), $ = id => document.getElementById(id), btn = $('go');
@@ -50,9 +70,20 @@ let pronto = false;
   } catch (e) { $('off').textContent = ''; }
   btn.disabled = false; btn.textContent = 'Adicionar à agenda do iPhone';
 })();
-btn.addEventListener('click', () => {
+function abrir() {
   if (pronto) location.href = destino();
   else location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(P ? gtfIcs(P) : gtfIcsDaily(AV));
+  setTimeout(() => { document.body.classList.add('fim'); scrollTo(0, 0); }, 1200);   // aparece quando a tela da agenda fecha
+}
+btn.addEventListener('click', abrir);
+$('de-novo').addEventListener('click', () => { document.body.classList.remove('fim'); abrir(); });
+// abre o app Calendário no dia do aviso (o iPhone pergunta se pode abrir)
+$('ver').addEventListener('click', () => {
+  let y, mo, d, h, mi;
+  if (P) { [y, mo, d] = P.d.split('-').map(Number); [h, mi] = P.h.split(':').map(Number); }
+  else { const t = new Date(Date.now() - 3 * 3600e3 + 86400e3); y = t.getUTCFullYear(); mo = t.getUTCMonth() + 1; d = t.getUTCDate(); [h, mi] = AV.split(':').map(Number); }
+  const seg = Math.round(Date.UTC(y, mo - 1, d, h + 3, mi) / 1000) - 978307200;   // segundos desde 01/01/2001 (padrão da Apple)
+  location.href = 'calshow:' + seg;
 });
 </script>
 </body>
