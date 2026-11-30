@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Aviso na agenda · Caderno de campo</title>
+<title>Aviso no Calendário · Caderno de campo</title>
 <style>
 body{margin:0;padding:28px 22px;font-family:-apple-system,system-ui,sans-serif;background:#1E3A2B;color:#fff}
 h1{font-size:15px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.75;margin:0 0 14px}
@@ -32,15 +32,15 @@ body.fim{padding-top:64px}
 <div class="volta">↖ Para voltar ao app, toque em <u>◀ GTF Campo</u> aqui em cima</div>
 <div class="passo">
 <button id="go" disabled>Preparando…</button>
-<p>Na próxima tela, toque em <b>Adicionar à agenda</b> (ou <b>Adicionar tudo</b>).</p>
+<p>Na próxima tela, toque em <b>Adicionar</b> (ou <b>Adicionar tudo</b>).</p>
 <p class="ok" id="off"></p>
 </div>
 <div class="done">
 <div class="chk"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
 <h2>Pronto!</h2>
-<p>Se você tocou em <b>Adicionar</b>, o aviso já está salvo na agenda do iPhone e vai tocar na hora certa.</p>
-<button id="ver">Conferir na agenda</button>
-<button class="sec" id="de-novo">Não apareceu a agenda? Tentar de novo</button>
+<p>Se você tocou em <b>Adicionar</b>, o aviso já está salvo no Calendário do iPhone e vai tocar na hora certa.</p>
+<button id="ver">Conferir no Calendário</button>
+<button class="sec" id="de-novo">Não apareceu o Calendário? Tentar de novo</button>
 <p>Para voltar ao Caderno de campo, toque em <b>◀ GTF Campo</b>, no canto de cima à esquerda da tela.</p>
 </div>
 <script src="ics.js"></script>
@@ -49,7 +49,7 @@ const sp = new URLSearchParams(location.hash.slice(1)), $ = id => document.getEl
 const P = gtfIcsParams(sp), AV = !P && gtfIcsAvisoParam(sp);
 if (P) { const [y, mo, d] = P.d.split('-'); $('t').textContent = P.t; $('q').textContent = 'Avisar em ' + d + '/' + mo + '/' + y + ' às ' + P.h; }
 else if (AV) { $('t').textContent = 'Aviso diário: ver os lembretes'; $('q').textContent = 'Todo dia às ' + AV; }
-else { $('t').textContent = 'Nada para pôr na agenda'; $('q').textContent = 'Volte ao app e toque de novo no botão do aviso.'; }
+else { $('t').textContent = 'Nada para pôr no Calendário'; $('q').textContent = 'Volte ao app e toque de novo no botão do aviso.'; }
 const destino = () => P ? 'lembrete.ics?' + new URLSearchParams(P).toString() : 'aviso.ics?h=' + encodeURIComponent(AV);
 function ativo(r) {
   return new Promise((res, rej) => {
@@ -68,7 +68,7 @@ let pronto = false;
     await ativo(r); pronto = true;
     $('off').textContent = 'Este iPhone já está pronto: da próxima vez funciona mesmo sem internet.';
   } catch (e) { $('off').textContent = ''; }
-  btn.disabled = false; btn.textContent = 'Adicionar à agenda do iPhone';
+  btn.disabled = false; btn.textContent = 'Adicionar ao Calendário do iPhone';
 })();
 function abrir() {
   if (pronto) location.href = destino();
