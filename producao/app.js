@@ -1,0 +1,393 @@
+// Produção diária — controle pessoal do Ivonei (GTF Milk). Os dados ficam só neste celular (localStorage).
+// A planilha do Excel (aba Planilha) tem as mesmas colunas da planilha do Paulo e serve de cópia de segurança.
+import { SEMENTE } from './semente.js';
+import { TRATO_PADRAO } from './trato-padrao.js';
+
+const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote';
+const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+const TRAT_PADRAO = ['Lucas', 'Luan', 'Matheus', 'Otávio'];
+const OCORR_PADRAO = ['Manejo reprodutivo', 'Coleta CCS', 'Atraso na ordenha', 'Falta de energia', 'Dia chuvoso', 'Troca de silo'];
+const NUMS = ['vacas', 'descarte', 'paridas', 'secadas', 'ord1', 'ord2', 'ord3', 'vendida', 'leiteDescarte'];
+
+// ---------- armazenamento ----------
+const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+let dias = ler(K_DIAS, {});
+const salvarTudo = () => gravar(K_DIAS, dias);
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// ---------- datas ----------
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hoje = () => iso(new Date());
+const deIso = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
+const maisDias = (s, n) => { const d = deIso(s); d.setDate(d.getDate() + n); return iso(d); };
+const mesDe = s => s.slice(0, 7);
+const mesMais = (m, n) => { const [a, mm] = m.split('-').map(Number); const d = new Date(a, mm - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const nomeMes = m => { const [a, mm] = m.split('-').map(Number); return `${MESES[mm - 1]} de ${a}`; };
+const diasDoMes = m => { const [a, mm] = m.split('-').map(Number); return new Date(a, mm, 0).getDate(); };
+
+// ---------- contas (iguais às da planilha) ----------
+const n = v => (v === '' || v == null || Number.isNaN(+v) ? null : +v);
+function contas(r) {
+  const B = n(r.vacas), C = n(r.descarte), J = n(r.vendida), K = n(r.leiteDescarte);
+  const D = B == null ? null : B - (C || 0);                 // D = B - C
+  const L = J == null && K == null ? null : (J || 0) + (K || 0); // L = SOMA(J:K)
+  const M = L != null && B ? L / B : null;                    // M = L / B
+  const N = J != null && D ? J / D : null;                    // N = J / D
+  return { D, L, M, N };
+}
+const fmt = (v, dec = 0) => (v == null ? '–' : v.toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec }));
+const temDados = r => r && (NUMS.some(k => n(r[k]) != null) || (r.tratador || '').trim() || (r.ocorrencias || '').trim());
+
+// ---------- estado da tela ----------
+let view = 'lancar', diaSel = hoje(), mesSel = mesDe(hoje()), form = null, outroTrat = false, confApagar = false;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(t) {
+  document.querySelectorAll('.toast').forEach(e => e.remove());
+  const e = document.createElement('div'); e.className = 'toast'; e.textContent = t; document.body.appendChild(e);
+  setTimeout(() => e.remove(), 2600);
+}
+
+function anterior(dia) { // último dia antes de "dia" que tem número de vacas
+  const ks = Object.keys(dias).filter(k => k < dia && n(dias[k].vacas) != null).sort();
+  return ks.length ? dias[ks[ks.length - 1]] : null;
+}
+function abrirDia(dia) {
+  diaSel = dia; confApagar = false;
+  const r = dias[dia];
+  if (r) form = { ...r };
+  else {
+    const a = anterior(dia) || {};
+    form = { vacas: a.vacas ?? '', descarte: a.descarte ?? '', _herdado: true };
+  }
+  outroTrat = false;
+}
+function tratadores() {
+  const usados = new Set(TRAT_PADRAO.concat(ler(K_TRAT, [])));
+  Object.values(dias).forEach(r => String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean).forEach(t => usados.add(t)));
+  return [...usados];
+}
+function ocorrFrequentes() {
+  const cont = {};
+  Object.values(dias).forEach(r => String(r.ocorrencias || '').split('/').map(s => s.trim()).filter(s => s && s.length <= 28).forEach(s => {
+    const k = s[0].toUpperCase() + s.slice(1).toLowerCase(); cont[k] = (cont[k] || 0) + 1;
+  }));
+  const top = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 6);
+  OCORR_PADRAO.forEach(o => top.length < 8 && !top.some(t => t.toLowerCase() === o.toLowerCase()) && top.push(o));
+  return top;
+}
+
+// ---------- salvar (automático, a cada mudança) ----------
+let tSalvar = 0;
+function salvarForm() {
+  clearTimeout(tSalvar);
+  tSalvar = setTimeout(() => {
+    const r = {};
+    NUMS.forEach(k => { const v = n(form[k]); if (v != null) r[k] = v; });
+    if ((form.tratador || '').trim()) r.tratador = form.tratador.trim();
+    if ((form.ocorrencias || '').trim()) r.ocorrencias = form.ocorrencias.trim();
+    if (temDados(r)) { r.atualizado = new Date().toISOString(); dias[diaSel] = r; }
+    else delete dias[diaSel];
+    delete form._herdado;
+    if (salvarTudo()) $('#salvo').textContent = 'Salvo ✓';
+    else $('#salvo').textContent = 'Não salvou!';
+  }, 350);
+}
+
+// ---------- telas ----------
+function telaLancar() {
+  const r = form, c = contas(r), a = anterior(diaSel), ex = !!dias[diaSel];
+  const dt = deIso(diaSel), eHoje = diaSel === hoje();
+  const trats = tratadores(), sel = String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean);
+  const extras = sel.filter(t => !trats.includes(t));
+  const somaOrd = ['ord1', 'ord2', 'ord3'].reduce((t, k) => t + (n(r[k]) || 0), 0);
+  const numIn = (k, lbl, un, cls = '', ph = '') => `<div class="f"><label for="f-${k}">${lbl}</label><div class="unid"><input class="num ${cls}" id="f-${k}" data-k="${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${esc(r[k] ?? '')}" placeholder="${esc(ph)}"><span>${un}</span></div></div>`;
+  const stepIn = (k, lbl) => `<div class="f"><label for="f-${k}">${lbl}</label><div class="step"><button data-step="${k}" data-d="-1" aria-label="Menos">−</button><input id="f-${k}" data-k="${k}" inputmode="numeric" value="${esc(r[k] ?? '')}" placeholder="0"><button data-step="${k}" data-d="1" aria-label="Mais">+</button></div></div>`;
+  return `
+  <div class="dia-nav">
+    <button class="ic-btn" data-act="dia" data-d="-1" aria-label="Dia anterior">‹</button>
+    <b><small>${SEMANA_L[dt.getDay()]}${eHoje ? ' · hoje' : ''}</small>${dt.getDate()} de ${MESES[dt.getMonth()]}${dt.getFullYear() !== new Date().getFullYear() ? ' de ' + dt.getFullYear() : ''}</b>
+    <button class="ic-btn" data-act="dia" data-d="1" aria-label="Próximo dia" ${diaSel >= hoje() ? 'disabled style="opacity:.35"' : ''}>›</button>
+  </div>
+  ${eHoje ? '' : `<p style="text-align:center;margin:-4px 0 12px"><button class="hoje-btn" data-act="hoje">Voltar para hoje</button></p>`}
+  ${r._herdado && a ? `<div class="aviso">Vacas em ordenha e em descarte vieram do último dia lançado. Confira e preencha o resto.</div>` : ''}
+  <div class="res">
+    <div><small>Produção total</small><b>${fmt(c.L)}</b> <i>L</i></div>
+    <div><small>Média produzida</small><b>${fmt(c.M, 2)}</b> <i>L/vaca</i></div>
+    <div><small>Média comerc.</small><b>${fmt(c.N, 2)}</b> <i>L/vaca</i></div>
+  </div>
+  <section class="card"><h2>Leite</h2>
+    <div class="grid2">${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'ontem ' + fmt(a.vendida) : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', 'grande', a && a.leiteDescarte != null ? 'antes ' + fmt(a.leiteDescarte) : '')}</div>
+    <p class="dica" style="margin-top:12px"><b>Ordenhas</b> <i>(opcional)</i></p>
+    <div class="grid3">${numIn('ord1', '1ª ordenha', 'L')}${numIn('ord2', '2ª ordenha', 'L')}${numIn('ord3', '3ª ordenha', 'L')}</div>
+    ${somaOrd ? `<div class="calc"><span>Soma das ordenhas</span><b>${fmt(somaOrd)} L</b></div>` : ''}
+  </section>
+  <section class="card"><h2>Rebanho</h2>
+    <div class="grid2">${numIn('vacas', 'Vacas na ordenha <i>(média)</i>', 'vacas')}${numIn('descarte', 'Vacas em descarte', 'vacas')}</div>
+    <div class="calc"><span>Vacas aproveitando leite</span><b>${fmt(c.D)}</b></div>
+    <div class="grid2" style="margin-top:12px">${stepIn('paridas', 'Vacas paridas')}${stepIn('secadas', 'Vacas secadas')}</div>
+  </section>
+  <section class="card"><h2>Tratador</h2>
+    <div class="chips">${trats.concat(extras).map(t => `<button class="chip" data-trat="${esc(t)}" aria-pressed="${sel.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="outro-trat" aria-pressed="${outroTrat}">Outro</button></div>
+    ${outroTrat ? `<div class="f" style="margin-top:10px"><label for="f-trat-outro">Outro: quem foi?</label><div class="row"><input class="txt" id="f-trat-outro" placeholder="Nome" style="flex:1"><button class="btn pri" data-act="add-trat" style="flex:0 0 auto">Pôr</button></div></div>` : ''}
+  </section>
+  <section class="card"><h2>Ocorrências</h2>
+    <textarea id="f-ocorrencias" data-k="ocorrencias" rows="3" placeholder="O que aconteceu de diferente no dia?">${esc(r.ocorrencias || '')}</textarea>
+    <div class="chips" style="margin-top:8px">${ocorrFrequentes().map(o => `<button class="chip mini" data-oc="${esc(o)}">+ ${esc(o)}</button>`).join('')}</div>
+  </section>
+  ${ex ? (confApagar ? `<div class="card"><p style="margin:0 0 10px"><b>Apagar tudo do dia ${dt.getDate()}/${pad(dt.getMonth() + 1)}?</b></p><div class="row"><button class="btn lin" data-act="apagar-nao">Não</button><button class="btn perigo" data-act="apagar-sim">Apagar</button></div></div>` : `<button class="btn perigo full" data-act="apagar">Apagar este dia</button>`) : ''}
+  <p class="dica" style="text-align:center">Tudo é salvo sozinho enquanto você digita.</p>`;
+}
+
+function resumoMes(m) {
+  const ks = Object.keys(dias).filter(k => mesDe(k) === m && temDados(dias[k])).sort();
+  const rs = ks.map(k => ({ k, r: dias[k], c: contas(dias[k]) }));
+  const soma = f => rs.reduce((t, x) => t + (f(x) || 0), 0);
+  const media = f => { const v = rs.map(f).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  return {
+    rs, n: rs.length,
+    vendida: soma(x => n(x.r.vendida)), descarte: soma(x => n(x.r.leiteDescarte)), total: soma(x => x.c.L),
+    mediaVend: media(x => n(x.r.vendida)), M: media(x => x.c.M), N: media(x => x.c.N), vacas: media(x => n(x.r.vacas)),
+    paridas: soma(x => n(x.r.paridas)), secadas: soma(x => n(x.r.secadas)),
+  };
+}
+function grafico(m, s) {
+  const nd = diasDoMes(m), W = 600, H = 150, pl = 4, pb = 18, vals = Array.from({ length: nd }, (_, i) => { const r = dias[`${m}-${pad(i + 1)}`]; return r ? n(r.vendida) : null; });
+  const vv = vals.filter(v => v != null);
+  if (!vv.length) return '';
+  const max = Math.max(...vv) * 1.05, min = Math.min(...vv) * 0.9, bw = (W - pl * 2) / nd;
+  const y = v => H - pb - ((v - min) / (max - min || 1)) * (H - pb - 8);
+  const med = s.mediaVend;
+  return `<svg class="graf" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Produção vendida por dia">
+    ${vals.map((v, i) => v == null ? '' : `<rect x="${pl + i * bw + 1.5}" y="${y(v)}" width="${bw - 3}" height="${H - pb - y(v)}" rx="2" fill="${v < med * 0.93 ? '#E9A23B' : '#13606F'}"/>`).join('')}
+    ${med ? `<line x1="0" x2="${W}" y1="${y(med)}" y2="${y(med)}" stroke="#16252A" stroke-dasharray="5 5" stroke-width="1.5" opacity=".5"/>` : ''}
+    ${[1, 10, 20, nd].map(d => `<text x="${pl + (d - 0.5) * bw}" y="${H - 4}" font-size="12" text-anchor="middle" fill="#5A6B70">${d}</text>`).join('')}
+  </svg>`;
+}
+function telaMes() {
+  const s = resumoMes(mesSel), nd = diasDoMes(mesSel), ult = mesSel === mesDe(hoje()) ? new Date().getDate() : nd;
+  const linhas = [];
+  for (let d = ult; d >= 1; d--) {
+    const k = `${mesSel}-${pad(d)}`, r = dias[k], dt = deIso(k);
+    if (!r || !temDados(r)) { linhas.push(`<button class="dl vazio" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><small>Sem lançamento — toque para lançar</small></span></button>`); continue; }
+    const c = contas(r);
+    linhas.push(`<button class="dl" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L vendidos · ${fmt(c.N, 1)} L/vaca</b><small>${[n(r.vacas) != null ? fmt(n(r.vacas)) + ' vacas' : '', n(r.leiteDescarte) ? 'descarte ' + fmt(n(r.leiteDescarte)) + ' L' : '', r.tratador || ''].filter(Boolean).join(' · ')}</small>${r.ocorrencias ? `<small class="oc">⚑ ${esc(r.ocorrencias)}</small>` : ''}</span></button>`);
+  }
+  return `
+  <div class="mes-nav"><button class="ic-btn" data-act="mes" data-d="-1" aria-label="Mês anterior">‹</button><b>${nomeMes(mesSel)}</b><button class="ic-btn" data-act="mes" data-d="1" aria-label="Próximo mês" ${mesSel >= mesDe(hoje()) ? 'disabled style="opacity:.35"' : ''}>›</button></div>
+  ${s.n ? `
+  <div class="kpis">
+    <div class="kpi dest"><small>Leite vendido no mês</small><b>${fmt(s.vendida)}</b> <i>L</i></div>
+    <div class="kpi dest"><small>Média comercializada</small><b>${fmt(s.N, 2)}</b> <i>L/vaca</i></div>
+    <div class="kpi"><small>Média vendida por dia</small><b>${fmt(s.mediaVend)}</b> <i>L</i></div>
+    <div class="kpi"><small>Média produzida</small><b>${fmt(s.M, 2)}</b> <i>L/vaca</i></div>
+    <div class="kpi"><small>Leite descarte no mês</small><b>${fmt(s.descarte)}</b> <i>L</i></div>
+    <div class="kpi"><small>Vacas na ordenha (média)</small><b>${fmt(s.vacas)}</b></div>
+    <div class="kpi"><small>Paridas · Secadas</small><b>${fmt(s.paridas)} · ${fmt(s.secadas)}</b></div>
+    <div class="kpi"><small>Dias lançados</small><b>${s.n}</b> <i>de ${nd}</i></div>
+  </div>
+  <section class="card"><h2>Leite vendido por dia</h2>${grafico(mesSel, s)}<p class="dica">Linha tracejada: média do mês. Em laranja: dias abaixo da média.</p></section>` : `<p class="vazio-p">Nenhum dia lançado em ${nomeMes(mesSel)}.</p>`}
+  <h3>Dias</h3><div class="lista">${linhas.join('')}</div>`;
+}
+
+function telaPlanilha() {
+  const ks = Object.keys(dias).sort(), ult = ler(K_EXP, null);
+  const meses = [...new Set(ks.map(mesDe))];
+  const semPend = Object.keys(SEMENTE).filter(k => !dias[k]).length;
+  const velha = !ult || (Date.now() - new Date(ult).getTime()) / 864e5 > 7;
+  return `
+  ${semPend && !ler(K_SEM, false) ? `<div class="aviso"><b>Trazer os dados da planilha do Paulo?</b><br>São ${Object.keys(SEMENTE).length} dias já preenchidos (outubro e novembro de 2026).<div class="row" style="margin-top:10px"><button class="btn amb" data-act="semente">Trazer</button><button class="btn lin" data-act="semente-nao">Agora não</button></div></div>` : ''}
+  <section class="card"><h2>Gerar a planilha do Excel</h2>
+    <p class="mut" style="margin-top:0">Mesmas colunas da planilha de sempre, um mês por aba, com as contas prontas.</p>
+    <div class="chips" id="per">${[['mes', 'Este mês'], ['3m', 'Últimos 3 meses'], ['tudo', 'Tudo']].map(([v, t], i) => `<button class="chip" data-per="${v}" aria-pressed="${i === 2}">${t}</button>`).join('')}</div>
+    <div class="row" style="margin-top:12px">
+      ${navigator.canShare ? `<button class="btn pri" data-act="exp-share">Enviar / salvar</button>` : ''}
+      <button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="exp-baixar">Baixar</button>
+    </div>
+    <p class="dica">${ks.length ? `${ks.length} dias lançados · ${meses.length} ${meses.length === 1 ? 'mês' : 'meses'}` : 'Nenhum dia lançado ainda.'}</p>
+  </section>
+  <div class="aviso ${velha ? '' : 'ok'}">${ult ? `Última planilha gerada em ${new Date(ult).toLocaleDateString('pt-BR')}.` : 'Você ainda não gerou nenhuma planilha.'} ${velha ? 'Os dados ficam só neste celular: gere a planilha de vez em quando e guarde (WhatsApp, e-mail, Arquivos). Ela é a sua cópia de segurança.' : 'A planilha é a sua cópia de segurança.'}</div>
+  <section class="card"><h2>Trazer dados de uma planilha</h2>
+    <p class="mut" style="margin-top:0">Escolha uma planilha no formato de sempre (ou uma gerada por aqui). Só entram os dias que ainda não estão no app.</p>
+    <label class="btn lin full" style="cursor:pointer">Escolher planilha (.xlsx)<input type="file" id="imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+  </section>`;
+}
+
+
+// ---------- trato: tabela de arraçoamento (só consulta) ----------
+const tabelaTrato = () => ler(K_TRATO, null) || TRATO_PADRAO;
+const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
+const fmtKg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: v < 100 ? 2 : 1, maximumFractionDigits: v < 100 ? 2 : 1 });
+let confTabela = false;
+function telaTrato() {
+  const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
+  const vs = ler(K_TVACAS, {}), vacas = vs[l.aba] ?? (l.vacas[Math.floor(l.vacas.length / 2)] || 50);
+  const porTrato = kg => (kg * vacas) / l.tratos;
+  const tot = l.itens.reduce((t, i) => t + i.kg, 0);
+  const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
+  return `
+  <p class="mut" style="margin:0 0 10px">Tabela: <b>${esc(tab.arquivo || 'arraçoamento')}</b>${dt ? ` · ${dt}` : ''}</p>
+  <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip" data-lote="${i}" aria-pressed="${i === li}">${esc(nomeLote(x))}</button>`).join('')}</div>
+  <section class="card">
+    <h2>${esc(l.dieta || nomeLote(l))} · ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'} por dia</h2>
+    <label class="mut" for="t-vacas" style="font-weight:700">Nº de vacas no lote</label>
+    <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos">−</button><input id="t-vacas" inputmode="numeric" value="${vacas}"><button data-tv="1" aria-label="Mais">+</button></div></div>
+    <div class="chips" style="margin-top:8px">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}">${v}</button>`).join('')}</div>
+  </section>
+  <section class="card">
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca</th><th>${l.tratos > 1 ? 'Por trato' : 'Por dia'}</th></tr></thead><tbody>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td></tr>
+    </tbody></table>
+    ${l.tratos > 1 ? `<p class="dica">Por dia (${l.tratos} tratos): <b>${fmtKg(tot * vacas)} kg</b> no total.</p>` : ''}
+  </section>
+  <section class="card"><h2>Chegou tabela nova?</h2>
+    <p class="mut" style="margin-top:0">Escolha o arquivo do nutricionista (.xls ou .xlsx, uma aba por lote) e o app passa a mostrar a nova.</p>
+    <label class="btn lin full" style="cursor:pointer">Escolher tabela do trato<input type="file" id="imp-trato" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+    ${ler(K_TRATO, null) ? (confTabela ? `<div class="row" style="margin-top:10px"><span class="mut" style="flex:1 1 100%">Voltar para a tabela de ${TRATO_PADRAO.data.split('-').reverse().join('/')}?</span><button class="btn lin" data-act="tab-nao">Não</button><button class="btn perigo" data-act="tab-sim">Voltar</button></div>` : `<button class="btn lin full" style="margin-top:8px" data-act="tab-orig">Voltar para a tabela original</button>`) : ''}
+  </section>`;
+}
+function setVacas(v) {
+  const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
+  const vs = ler(K_TVACAS, {}); vs[l.aba] = Math.max(1, Math.min(9999, Math.round(v) || 1)); gravar(K_TVACAS, vs);
+}
+
+function render() {
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
+  if (view === 'lancar' && !form) abrirDia(diaSel);
+  $('#main').innerHTML = view === 'lancar' ? telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTrato() : telaPlanilha();
+}
+function atualizarContas() { // só os números calculados, sem redesenhar a tela (não fecha o teclado)
+  const c = contas(form);
+  const res = document.querySelectorAll('.res b');
+  if (res.length === 3) { res[0].textContent = fmt(c.L); res[1].textContent = fmt(c.M, 2); res[2].textContent = fmt(c.N, 2); }
+  const calc = document.querySelectorAll('.calc');
+  calc.forEach(e => { if (e.firstElementChild.textContent.startsWith('Vacas aproveitando')) e.lastElementChild.textContent = fmt(c.D); });
+}
+
+// ---------- eventos ----------
+document.addEventListener('input', e => {
+  if (e.target.id === 't-vacas') { // recalcula a tabela sem fechar o teclado
+    const v = +e.target.value; if (!(v > 0)) return;
+    setVacas(v);
+    const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
+    const cels = document.querySelectorAll('.tab td.b'); let tot = 0;
+    l.itens.forEach((it, i) => { tot += it.kg; if (cels[i]) cels[i].textContent = fmtKg((it.kg * v) / l.tratos); });
+    if (cels[l.itens.length]) cels[l.itens.length].textContent = fmtKg((tot * v) / l.tratos);
+    const p = document.querySelector('.tab + .dica b'); if (p) p.textContent = fmtKg(tot * v) + ' kg';
+    return;
+  }
+  const k = e.target.dataset.k;
+  if (!k || view !== 'lancar') return;
+  let v = e.target.value;
+  if (k !== 'ocorrencias') { v = v.replace(/\s/g, ''); if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, ''); v = v.replace(',', '.'); }
+  form[k] = v;
+  atualizarContas(); salvarForm();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('button,[data-abrir]');
+  if (!b) return;
+  const d = b.dataset;
+  if (b.closest('nav') && d.v) { view = d.v; if (view === 'lancar') abrirDia(diaSel); $('#salvo').textContent = ''; render(); scrollTo(0, 0); return; }
+  if (d.abrir) { abrirDia(d.abrir); view = 'lancar'; render(); scrollTo(0, 0); return; }
+  if (d.step) { const v = Math.max(0, (n(form[d.step]) || 0) + +d.d); form[d.step] = v || ''; $('#f-' + d.step).value = form[d.step]; salvarForm(); return; }
+  if (d.trat) {
+    const sel = String(form.tratador || '').split('/').map(s => s.trim()).filter(Boolean);
+    const i = sel.indexOf(d.trat); i >= 0 ? sel.splice(i, 1) : sel.push(d.trat);
+    form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); salvarForm(); return;
+  }
+  if (d.oc) {
+    const t = (form.ocorrencias || '').trim();
+    form.ocorrencias = t ? t + ' / ' + d.oc : d.oc;
+    $('#f-ocorrencias').value = form.ocorrencias; salvarForm(); return;
+  }
+  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); confTabela = false; render(); return; }
+  if (d.tv) { setVacas((+$('#t-vacas').value || 0) + +d.tv); render(); return; }
+  if (d.tvset) { setVacas(+d.tvset); render(); return; }
+  if (d.per) { document.querySelectorAll('#per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return; }
+  switch (d.act) {
+    case 'dia': { const nd = maisDias(diaSel, +d.d); if (nd > hoje()) return; abrirDia(nd); render(); return; }
+    case 'hoje': abrirDia(hoje()); render(); return;
+    case 'mes': { const m = mesMais(mesSel, +d.d); if (m > mesDe(hoje())) return; mesSel = m; render(); return; }
+    case 'outro-trat': outroTrat = !outroTrat; render(); if (outroTrat) setTimeout(() => $('#f-trat-outro')?.focus(), 50); return;
+    case 'add-trat': {
+      const nome = ($('#f-trat-outro')?.value || '').trim().replace(/\//g, ' ');
+      if (!nome) { toast('Escreva o nome.'); $('#f-trat-outro')?.focus(); return; }
+      const novos = ler(K_TRAT, []); if (!novos.includes(nome)) { novos.push(nome); gravar(K_TRAT, novos); }
+      const sel = String(form.tratador || '').split('/').map(s => s.trim()).filter(Boolean); if (!sel.includes(nome)) sel.push(nome);
+      form.tratador = sel.join('/'); outroTrat = false; salvarForm(); render(); return;
+    }
+    case 'apagar': confApagar = true; render(); return;
+    case 'apagar-nao': confApagar = false; render(); return;
+    case 'apagar-sim': delete dias[diaSel]; salvarTudo(); abrirDia(diaSel); render(); toast('Dia apagado.'); return;
+    case 'semente': {
+      let c = 0; for (const [k, r] of Object.entries(SEMENTE)) if (!dias[k]) { dias[k] = { ...r }; c++; }
+      salvarTudo(); gravar(K_SEM, true); render(); toast(`${c} dias trazidos da planilha do Paulo.`); return;
+    }
+    case 'semente-nao': gravar(K_SEM, true); render(); return;
+    case 'tab-orig': confTabela = true; render(); return;
+    case 'tab-nao': confTabela = false; render(); return;
+    case 'tab-sim': localStorage.removeItem(K_TRATO); gravar(K_TLOTE, 0); confTabela = false; render(); toast('Voltou a tabela original.'); return;
+    case 'exp-share': case 'exp-baixar': exportar(d.act === 'exp-share', b); return;
+  }
+});
+document.addEventListener('change', async e => {
+  if (e.target.id === 't-vacas') { setVacas(+e.target.value); render(); return; }
+  if (e.target.id === 'imp-trato' && e.target.files[0]) {
+    const arq = e.target.files[0]; e.target.value = '';
+    toast('Lendo a tabela…');
+    try {
+      const { lerTabelaTrato } = await import('./planilha.js');
+      const tab = await lerTabelaTrato(arq);
+      gravar(K_TRATO, tab); gravar(K_TLOTE, 0); render();
+      toast(`Tabela nova: ${tab.lotes.length} lotes.`);
+    } catch (err) { console.error(err); toast('Não consegui ler essa tabela. Ela precisa ter uma aba por lote com "Ingredientes" e "Kg/vaca/dia".'); }
+    return;
+  }
+  if (e.target.id !== 'imp' || !e.target.files[0]) return;
+  const arq = e.target.files[0]; e.target.value = '';
+  toast('Lendo a planilha…');
+  try {
+    const { lerPlanilha } = await import('./planilha.js');
+    const achados = await lerPlanilha(arq);
+    let novos = 0, ja = 0;
+    for (const [k, r] of Object.entries(achados)) { if (dias[k]) { ja++; continue; } dias[k] = r; novos++; }
+    salvarTudo(); render();
+    toast(novos ? `${novos} dias trazidos${ja ? `, ${ja} já estavam no app` : ''}.` : ja ? `Nada novo: os ${ja} dias já estavam no app.` : 'Não achei dias lançados nessa planilha.');
+  } catch (err) { console.error(err); toast('Não consegui ler essa planilha.'); }
+});
+
+async function exportar(compartilhar, botao) {
+  const per = document.querySelector('#per .chip[aria-pressed=true]')?.dataset.per || 'tudo';
+  const mAtual = mesDe(hoje()), de = per === 'mes' ? mAtual : per === '3m' ? mesMais(mAtual, -2) : '0000-00';
+  const sel = Object.fromEntries(Object.entries(dias).filter(([k, r]) => mesDe(k) >= de && temDados(r)));
+  if (!Object.keys(sel).length) { toast('Não há dias lançados nesse período.'); return; }
+  botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
+  try {
+    const { gerarPlanilha } = await import('./planilha.js');
+    const blob = await gerarPlanilha(sel);
+    const nome = `Producao diaria GTF ${hoje()}.xlsx`;
+    const arq = new File([blob], nome, { type: blob.type });
+    gravar(K_EXP, new Date().toISOString());
+    if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
+      try { await navigator.share({ files: [arq], title: 'Produção diária GTF' }); } catch (err) { if (err && err.name !== 'AbortError') throw err; }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    }
+    render();
+  } catch (err) { console.error(err); toast('Não consegui gerar a planilha.'); botao.disabled = false; botao.textContent = txt; }
+}
+
+// ---------- início ----------
+if (!Object.keys(dias).length && !ler(K_SEM, false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { // virou o dia com o app aberto
+  if (document.visibilityState === 'visible' && view === 'lancar' && !dias[diaSel] && diaSel !== hoje() && form && form._herdado) { abrirDia(hoje()); render(); }
+});
