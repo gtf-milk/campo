@@ -166,27 +166,57 @@ function resumoMes(m) {
     paridas: soma(x => n(x.r.paridas)), secadas: soma(x => n(x.r.secadas)),
   };
 }
-function grafico(m, s) {
-  const nd = diasDoMes(m), W = 600, H = 150, pl = 4, pb = 18, vals = Array.from({ length: nd }, (_, i) => { const r = dias[`${m}-${pad(i + 1)}`]; return r ? n(r.vendida) : null; });
-  const vv = vals.filter(v => v != null);
-  if (!vv.length) return '';
-  const max = Math.max(...vv) * 1.05, min = Math.min(...vv) * 0.9, bw = (W - pl * 2) / nd;
-  const y = v => H - pb - ((v - min) / (max - min || 1)) * (H - pb - 8);
-  const med = s.mediaVend;
-  return `<svg class="graf" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Produção vendida por dia">
-    ${vals.map((v, i) => v == null ? '' : `<rect x="${pl + i * bw + 1.5}" y="${y(v)}" width="${bw - 3}" height="${H - pb - y(v)}" rx="2" fill="${v < med * 0.93 ? '#E9A23B' : '#13606F'}"/>`).join('')}
-    ${med ? `<line x1="0" x2="${W}" y1="${y(med)}" y2="${y(med)}" stroke="#16252A" stroke-dasharray="5 5" stroke-width="1.5" opacity=".5"/>` : ''}
-    ${[1, 10, 20, nd].map(d => `<text x="${pl + (d - 0.5) * bw}" y="${H - 4}" font-size="12" text-anchor="middle" fill="#5A6B70">${d}</text>`).join('')}
-  </svg>`;
+// dias fora do comum no leite vendido: compara cada dia com a semana anterior e com os dias em volta;
+// se ficou mais de 5% longe dos dois (para o mesmo lado), marca em vermelho.
+const LIM_FORA = 0.05;
+const mediana = a => { const x = [...a].sort((p, q) => p - q), m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+function foraDoComum() {
+  const ks = Object.keys(dias).filter(k => n(dias[k].vendida) != null).sort(), vs = ks.map(k => n(dias[k].vendida)), out = {};
+  ks.forEach((k, i) => {
+    let ant = vs.slice(Math.max(0, i - 7), i);
+    if (ant.length < 4) ant = vs.slice(i + 1, i + 8);
+    const viz = vs.slice(Math.max(0, i - 3), i).concat(vs.slice(i + 1, i + 4));
+    if (ant.length < 3 || viz.length < 3) return;
+    const b1 = mediana(ant), b2 = mediana(viz), d1 = (vs[i] - b1) / b1, d2 = (vs[i] - b2) / b2;
+    if (Math.abs(d1) > LIM_FORA && Math.abs(d2) > LIM_FORA && Math.sign(d1) === Math.sign(d2)) out[k] = { dev: Math.abs(d1) < Math.abs(d2) ? d1 : d2, base: Math.abs(d1) < Math.abs(d2) ? b1 : b2 };
+  });
+  return out;
+}
+let pontoSel = null;
+function passoBonito(faixa) { const p = Math.pow(10, Math.floor(Math.log10(faixa / 4))); return [1, 2, 2.5, 5, 10].map(x => x * p).find(x => faixa / x <= 5) || p * 10; }
+function grafico(m, s, fora) {
+  const nd = diasDoMes(m), pts = [];
+  for (let d = 1; d <= nd; d++) { const k = `${m}-${pad(d)}`, v = dias[k] ? n(dias[k].vendida) : null; if (v != null) pts.push({ d, k, v }); }
+  if (!pts.length) return '';
+  const W = 360, H = 230, ml = 46, mr = 10, mt = 14, mb = 28, w = W - ml - mr, h = H - mt - mb;
+  let lo = Math.min(...pts.map(p => p.v)), hi = Math.max(...pts.map(p => p.v));
+  const passo = passoBonito(Math.max(hi - lo, hi * 0.04));
+  lo = Math.floor((lo - passo * 0.3) / passo) * passo; hi = Math.ceil((hi + passo * 0.3) / passo) * passo;
+  const x = d => ml + ((d - 1) / Math.max(nd - 1, 1)) * w, y = v => mt + h - ((v - lo) / (hi - lo || 1)) * h;
+  const ticks = []; for (let t = lo; t <= hi + 1e-6; t += passo) ticks.push(t);
+  const med = s.mediaVend, mil = v => (v >= 1000 ? fmt(v / 1000, passo < 1000 ? 1 : 0) + ' mil' : fmt(v));
+  const linha = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
+  const sel = pontoSel && pts.find(p => p.k === pontoSel);
+  return `<svg class="graf2" viewBox="0 0 ${W} ${H}" role="img" aria-label="Leite vendido por dia em ${nomeMes(m)}">
+    ${ticks.map(t => `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="#DCE3E2" stroke-width="1"/><text x="${ml - 6}" y="${y(t) + 4}" font-size="10.5" text-anchor="end" fill="#5A6B70">${mil(t)}</text>`).join('')}
+    ${[1, 5, 10, 15, 20, 25, nd].filter((d, i, a) => a.indexOf(d) === i && (d === nd || nd - d > 2)).map(d => `<text x="${x(d)}" y="${H - 9}" font-size="10.5" text-anchor="middle" fill="#5A6B70">${d}</text>`).join('')}
+    ${med ? `<line x1="${ml}" x2="${W - mr}" y1="${y(med)}" y2="${y(med)}" stroke="#16252A" stroke-dasharray="4 4" stroke-width="1.2" opacity=".55"/>` : ''}
+    <path d="${linha}" fill="none" stroke="#13606F" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${sel ? `<line x1="${x(sel.d)}" x2="${x(sel.d)}" y1="${mt}" y2="${mt + h}" stroke="#16252A" stroke-width="1" opacity=".35"/>` : ''}
+    ${pts.map(p => { const f = fora[p.k], on = sel && sel.k === p.k; return `<circle cx="${x(p.d)}" cy="${y(p.v)}" r="${f ? 5.5 : on ? 5 : 3.5}" fill="${f ? '#C62828' : '#13606F'}" stroke="#fff" stroke-width="${f || on ? 2 : 1}"/>`; }).join('')}
+    ${pts.map(p => `<rect class="toque" data-ponto="${p.k}" x="${x(p.d) - w / nd / 2}" y="${mt}" width="${w / nd}" height="${h}" fill="transparent"/>`).join('')}
+  </svg>
+  ${sel ? (() => { const r = dias[sel.k], f = fora[sel.k], dt = deIso(sel.k); return `<div class="ponto${f ? ' fora' : ''}"><b>${SEMANA[dt.getDay()]} ${dt.getDate()}/${pad(dt.getMonth() + 1)}: ${fmt(sel.v)} L vendidos</b><span>${f ? `${f.dev < 0 ? '▼' : '▲'} ${fmt(Math.abs(f.dev) * 100, 0)}% ${f.dev < 0 ? 'abaixo' : 'acima'} do normal (${fmt(f.base)} L)` : med ? `${sel.v >= med ? '+' : '−'}${fmt(Math.abs(sel.v - med))} L da média do mês` : ''}${r.ocorrencias ? ` · ${esc(r.ocorrencias)}` : ''}</span><button class="btn lin" data-abrir="${sel.k}" style="padding:7px 12px;font-size:14px">Abrir o dia</button></div>`; })() : `<p class="dica">Toque num ponto para ver o dia.</p>`}`;
 }
 function telaMes() {
   const s = resumoMes(mesSel), nd = diasDoMes(mesSel), ult = mesSel === mesDe(hoje()) ? new Date().getDate() : nd;
+  const fora = foraDoComum(), foraMes = Object.keys(fora).filter(k => mesDe(k) === mesSel).sort();
   const linhas = [];
   for (let d = ult; d >= 1; d--) {
     const k = `${mesSel}-${pad(d)}`, r = dias[k], dt = deIso(k);
     if (!r || !temDados(r)) { linhas.push(`<button class="dl vazio" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><small>Sem lançamento — toque para lançar</small></span></button>`); continue; }
     const c = contas(r);
-    linhas.push(`<button class="dl" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L vendidos · ${fmt(c.N, 1)} L/vaca</b><small>${[n(r.vacas) != null ? fmt(n(r.vacas)) + ' vacas' : '', n(r.leiteBezerras) ? 'bezerras ' + fmt(n(r.leiteBezerras)) + ' L' : '', n(r.leiteDescarte) ? 'descarte ' + fmt(n(r.leiteDescarte)) + ' L' : '', r.tratador || ''].filter(Boolean).join(' · ')}</small>${r.ocorrencias ? `<small class="oc">⚑ ${esc(r.ocorrencias)}</small>` : ''}</span></button>`);
+    linhas.push(`<button class="dl${fora[k] ? ' fora' : ''}" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L vendidos · ${fmt(c.N, 1)} L/vaca</b><small>${[n(r.vacas) != null ? fmt(n(r.vacas)) + ' vacas' : '', n(r.leiteBezerras) ? 'bezerras ' + fmt(n(r.leiteBezerras)) + ' L' : '', n(r.leiteDescarte) ? 'descarte ' + fmt(n(r.leiteDescarte)) + ' L' : '', r.tratador || ''].filter(Boolean).join(' · ')}</small>${r.ocorrencias ? `<small class="oc">⚑ ${esc(r.ocorrencias)}</small>` : ''}</span></button>`);
   }
   return `
   <div class="mes-nav"><button class="ic-btn" data-act="mes" data-d="-1" aria-label="Mês anterior">‹</button><b>${nomeMes(mesSel)}</b><button class="ic-btn" data-act="mes" data-d="1" aria-label="Próximo mês" ${mesSel >= mesDe(hoje()) ? 'disabled style="opacity:.35"' : ''}>›</button></div>
@@ -202,7 +232,10 @@ function telaMes() {
     <div class="kpi"><small>Paridas · Secadas</small><b>${fmt(s.paridas)} · ${fmt(s.secadas)}</b></div>
     <div class="kpi"><small>Dias lançados</small><b>${s.n}</b> <i>de ${nd}</i></div>
   </div>
-  <section class="card"><h2>Leite vendido por dia</h2>${grafico(mesSel, s)}<p class="dica">Linha tracejada: média do mês. Em laranja: dias abaixo da média.</p></section>` : `<p class="vazio-p">Nenhum dia lançado em ${nomeMes(mesSel)}.</p>`}
+  <section class="card"><h2>Leite vendido por dia</h2>${grafico(mesSel, s, fora)}
+    <p class="leg"><span><i class="bola"></i>dia normal</span><span><i class="bola v"></i>fora do comum (mais de 5% longe do normal)</span><span><i class="tr"></i>média do mês${s.mediaVend ? ` (${fmt(s.mediaVend)} L)` : ''}</span></p>
+    ${foraMes.length ? `<h3 style="margin:14px 0 6px;font-size:15px">Dias fora do comum</h3><div class="lista">${foraMes.map(k => { const r = dias[k], f = fora[k], dt = deIso(k); return `<button class="dl fora" data-abrir="${k}"><span class="d"><b>${dt.getDate()}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L · ${f.dev < 0 ? '▼' : '▲'} ${fmt(Math.abs(f.dev) * 100, 0)}% ${f.dev < 0 ? 'abaixo' : 'acima'}</b><small>${r.ocorrencias ? esc(r.ocorrencias) : 'Sem ocorrência anotada'}</small></span></button>`; }).join('')}</div>` : `<p class="dica">Nenhum dia fora do comum neste mês.</p>`}
+  </section>` : `<p class="vazio-p">Nenhum dia lançado em ${nomeMes(mesSel)}.</p>`}
   <h3>Dias</h3><div class="lista">${linhas.join('')}</div>`;
 }
 
@@ -237,7 +270,7 @@ const fmtKg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: v < 100 ? 
 let confTabela = false;
 function telaTrato() {
   const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
-  const vs = ler(K_TVACAS, {}), vacas = vs[l.aba] ?? (l.vacas[Math.floor(l.vacas.length / 2)] || 50);
+  const vs = ler(K_TVACAS, {}), vacas = maisPerto(l, vs[l.aba] ?? l.vacas[Math.floor(l.vacas.length / 2)]);
   const porTrato = kg => (kg * vacas) / l.tratos;
   const tot = l.itens.reduce((t, i) => t + i.kg, 0);
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
@@ -247,8 +280,9 @@ function telaTrato() {
   <section class="card">
     <h2>${esc(l.dieta || nomeLote(l))} · ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'} por dia</h2>
     <label class="mut" for="t-vacas" style="font-weight:700">Nº de vacas no lote</label>
-    <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos">−</button><input id="t-vacas" inputmode="numeric" value="${vacas}"><button data-tv="1" aria-label="Mais">+</button></div></div>
-    <div class="chips" style="margin-top:8px">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}">${v}</button>`).join('')}</div>
+    <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos" ${vacas <= l.vacas[0] ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais" ${vacas >= l.vacas[l.vacas.length - 1] ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
+    <div class="chips" style="margin-top:8px">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
+    <p class="dica">Só os números da tabela do nutricionista (${l.vacas[0]} a ${l.vacas[l.vacas.length - 1]} vacas).</p>
   </section>
   <section class="card">
     <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca</th><th>${l.tratos > 1 ? 'Por trato' : 'Por dia'}</th></tr></thead><tbody>
@@ -263,9 +297,13 @@ function telaTrato() {
     ${ler(K_TRATO, null) ? (confTabela ? `<div class="row" style="margin-top:10px"><span class="mut" style="flex:1 1 100%">Voltar para a tabela de ${TRATO_PADRAO.data.split('-').reverse().join('/')}?</span><button class="btn lin" data-act="tab-nao">Não</button><button class="btn perigo" data-act="tab-sim">Voltar</button></div>` : `<button class="btn lin full" style="margin-top:8px" data-act="tab-orig">Voltar para a tabela original</button>`) : ''}
   </section>`;
 }
+function maisPerto(l, v) { // trava nos números que vêm na tabela (de 2 em 2)
+  if (!l.vacas || !l.vacas.length) return Math.max(1, Math.round(v) || 1);
+  return l.vacas.reduce((m, x) => (Math.abs(x - v) < Math.abs(m - v) ? x : m), l.vacas[0]);
+}
 function setVacas(v) {
   const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
-  const vs = ler(K_TVACAS, {}); vs[l.aba] = Math.max(1, Math.min(9999, Math.round(v) || 1)); gravar(K_TVACAS, vs);
+  const vs = ler(K_TVACAS, {}); vs[l.aba] = maisPerto(l, v); gravar(K_TVACAS, vs);
 }
 
 function render() {
@@ -283,16 +321,6 @@ function atualizarContas() { // só os números calculados, sem redesenhar a tel
 
 // ---------- eventos ----------
 document.addEventListener('input', e => {
-  if (e.target.id === 't-vacas') { // recalcula a tabela sem fechar o teclado
-    const v = +e.target.value; if (!(v > 0)) return;
-    setVacas(v);
-    const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
-    const cels = document.querySelectorAll('.tab td.b'); let tot = 0;
-    l.itens.forEach((it, i) => { tot += it.kg; if (cels[i]) cels[i].textContent = fmtKg((it.kg * v) / l.tratos); });
-    if (cels[l.itens.length]) cels[l.itens.length].textContent = fmtKg((tot * v) / l.tratos);
-    const p = document.querySelector('.tab + .dica b'); if (p) p.textContent = fmtKg(tot * v) + ' kg';
-    return;
-  }
   if (e.target.id === 'f-oc-outros') {
     oc.texto = e.target.value; comporOcorr(); salvarForm();
     const f = $('#oc-falta'); if (f) f.hidden = !!oc.texto.trim();
@@ -306,6 +334,8 @@ document.addEventListener('input', e => {
   atualizarContas(); salvarForm();
 });
 document.addEventListener('click', e => {
+  const pt = e.target.closest('[data-ponto]');
+  if (pt) { pontoSel = pontoSel === pt.dataset.ponto ? null : pt.dataset.ponto; render(); return; }
   const b = e.target.closest('button,[data-abrir]');
   if (!b) return;
   const d = b.dataset;
@@ -322,13 +352,17 @@ document.addEventListener('click', e => {
     b.setAttribute('aria-pressed', i < 0); comporOcorr(); salvarForm(); return;
   }
   if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); confTabela = false; render(); return; }
-  if (d.tv) { setVacas((+$('#t-vacas').value || 0) + +d.tv); render(); return; }
+  if (d.tv) {
+    const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
+    const atual = maisPerto(l, +$('#t-vacas').textContent), i = l.vacas.indexOf(atual), j = Math.max(0, Math.min(l.vacas.length - 1, i + +d.tv));
+    setVacas(l.vacas[j]); render(); return;
+  }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
   if (d.per) { document.querySelectorAll('#per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return; }
   switch (d.act) {
     case 'dia': { const nd = maisDias(diaSel, +d.d); if (nd > hoje()) return; abrirDia(nd); render(); return; }
     case 'hoje': abrirDia(hoje()); render(); return;
-    case 'mes': { const m = mesMais(mesSel, +d.d); if (m > mesDe(hoje())) return; mesSel = m; render(); return; }
+    case 'mes': { const m = mesMais(mesSel, +d.d); if (m > mesDe(hoje())) return; mesSel = m; pontoSel = null; render(); return; }
     case 'oc-outros': oc.outros = !oc.outros; comporOcorr(); salvarForm(); render(); if (oc.outros) setTimeout(() => $('#f-oc-outros')?.focus(), 50); return;
     case 'outro-trat': outroTrat = !outroTrat; render(); if (outroTrat) setTimeout(() => $('#f-trat-outro')?.focus(), 50); return;
     case 'add-trat': {
@@ -353,7 +387,6 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('change', async e => {
-  if (e.target.id === 't-vacas') { setVacas(+e.target.value); render(); return; }
   if (e.target.id === 'imp-trato' && e.target.files[0]) {
     const arq = e.target.files[0]; e.target.value = '';
     toast('Lendo a tabela…');
