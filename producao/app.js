@@ -66,20 +66,29 @@ function abrirDia(dia) {
     form = { vacas: a.vacas ?? '', descarte: a.descarte ?? '', _herdado: true };
   }
   outroTrat = false;
+  lerOcorr(form.ocorrencias);
 }
 function tratadores() {
   const usados = new Set(TRAT_PADRAO.concat(ler(K_TRAT, [])));
   Object.values(dias).forEach(r => String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean).forEach(t => usados.add(t)));
   return [...usados];
 }
-function ocorrFrequentes() {
-  const cont = {};
-  Object.values(dias).forEach(r => String(r.ocorrencias || '').split('/').map(s => s.trim()).filter(s => s && s.length <= 28).forEach(s => {
-    const k = s[0].toUpperCase() + s.slice(1).toLowerCase(); cont[k] = (cont[k] || 0) + 1;
-  }));
-  const top = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 6);
-  OCORR_PADRAO.forEach(o => top.length < 8 && !top.some(t => t.toLowerCase() === o.toLowerCase()) && top.push(o));
-  return top;
+// ocorrências: opções para tocar + "Outros" (abre campo para escrever o que ocorreu)
+const OCORRENCIAS = ['Manejo reprodutivo', 'Coleta CCS', 'Atraso na ordenha', 'Atraso no trato', 'Falta de energia', 'Dia chuvoso', 'Troca de silo', 'Reorganização dos lotes', 'Desmame de bezerras'];
+const semAcento = t => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+let oc = { sel: [], outros: false, texto: '' };
+function lerOcorr(txt) { // texto salvo -> opções marcadas + o que sobra vai para "Outros"
+  const sel = [], resto = [];
+  String(txt || '').split('/').map(x => x.trim()).filter(Boolean).forEach(x => {
+    const o = OCORRENCIAS.find(op => semAcento(op) === semAcento(x));
+    o ? !sel.includes(o) && sel.push(o) : resto.push(x);
+  });
+  oc = { sel, outros: resto.length > 0, texto: resto.join(' / ') };
+}
+function comporOcorr() {
+  const partes = OCORRENCIAS.filter(o => oc.sel.includes(o));
+  if (oc.outros && oc.texto.trim()) partes.push(oc.texto.trim());
+  form.ocorrencias = partes.join(' / ');
 }
 
 // ---------- salvar (automático, a cada mudança) ----------
@@ -138,8 +147,8 @@ function telaLancar() {
     ${outroTrat ? `<div class="f" style="margin-top:10px"><label for="f-trat-outro">Outro: quem foi?</label><div class="row"><input class="txt" id="f-trat-outro" placeholder="Nome" style="flex:1"><button class="btn pri" data-act="add-trat" style="flex:0 0 auto">Pôr</button></div></div>` : ''}
   </section>
   <section class="card"><h2>Ocorrências</h2>
-    <textarea id="f-ocorrencias" data-k="ocorrencias" rows="3" placeholder="O que aconteceu de diferente no dia?">${esc(r.ocorrencias || '')}</textarea>
-    <div class="chips" style="margin-top:8px">${ocorrFrequentes().map(o => `<button class="chip mini" data-oc="${esc(o)}">+ ${esc(o)}</button>`).join('')}</div>
+    <div class="chips">${OCORRENCIAS.map(o => `<button class="chip" data-oc="${esc(o)}" aria-pressed="${oc.sel.includes(o)}">${esc(o)}</button>`).join('')}<button class="chip" data-act="oc-outros" aria-pressed="${oc.outros}">Outros</button></div>
+    ${oc.outros ? `<div class="f" style="margin-top:12px"><label for="f-oc-outros">Outros: o que ocorreu?</label><textarea id="f-oc-outros" rows="2" placeholder="Escreva o que aconteceu">${esc(oc.texto)}</textarea><small id="oc-falta" class="mut" style="color:var(--danger);font-weight:600" ${oc.texto.trim() ? 'hidden' : ''}>Escreva o que ocorreu para ficar registrado.</small></div>` : ''}
   </section>
   ${ex ? (confApagar ? `<div class="card"><p style="margin:0 0 10px"><b>Apagar tudo do dia ${dt.getDate()}/${pad(dt.getMonth() + 1)}?</b></p><div class="row"><button class="btn lin" data-act="apagar-nao">Não</button><button class="btn perigo" data-act="apagar-sim">Apagar</button></div></div>` : `<button class="btn perigo full" data-act="apagar">Apagar este dia</button>`) : ''}
   <p class="dica" style="text-align:center">Tudo é salvo sozinho enquanto você digita.</p>`;
@@ -284,6 +293,11 @@ document.addEventListener('input', e => {
     const p = document.querySelector('.tab + .dica b'); if (p) p.textContent = fmtKg(tot * v) + ' kg';
     return;
   }
+  if (e.target.id === 'f-oc-outros') {
+    oc.texto = e.target.value; comporOcorr(); salvarForm();
+    const f = $('#oc-falta'); if (f) f.hidden = !!oc.texto.trim();
+    return;
+  }
   const k = e.target.dataset.k;
   if (!k || view !== 'lancar') return;
   let v = e.target.value;
@@ -304,9 +318,8 @@ document.addEventListener('click', e => {
     form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); salvarForm(); return;
   }
   if (d.oc) {
-    const t = (form.ocorrencias || '').trim();
-    form.ocorrencias = t ? t + ' / ' + d.oc : d.oc;
-    $('#f-ocorrencias').value = form.ocorrencias; salvarForm(); return;
+    const i = oc.sel.indexOf(d.oc); i >= 0 ? oc.sel.splice(i, 1) : oc.sel.push(d.oc);
+    b.setAttribute('aria-pressed', i < 0); comporOcorr(); salvarForm(); return;
   }
   if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); confTabela = false; render(); return; }
   if (d.tv) { setVacas((+$('#t-vacas').value || 0) + +d.tv); render(); return; }
@@ -316,6 +329,7 @@ document.addEventListener('click', e => {
     case 'dia': { const nd = maisDias(diaSel, +d.d); if (nd > hoje()) return; abrirDia(nd); render(); return; }
     case 'hoje': abrirDia(hoje()); render(); return;
     case 'mes': { const m = mesMais(mesSel, +d.d); if (m > mesDe(hoje())) return; mesSel = m; render(); return; }
+    case 'oc-outros': oc.outros = !oc.outros; comporOcorr(); salvarForm(); render(); if (oc.outros) setTimeout(() => $('#f-oc-outros')?.focus(), 50); return;
     case 'outro-trat': outroTrat = !outroTrat; render(); if (outroTrat) setTimeout(() => $('#f-trat-outro')?.focus(), 50); return;
     case 'add-trat': {
       const nome = ($('#f-trat-outro')?.value || '').trim().replace(/\//g, ' ');

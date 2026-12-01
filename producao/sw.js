@@ -1,5 +1,5 @@
 // Produção diária: guarda o app no celular para abrir sem internet.
-const VERSION = 'prod-20261201-2040';
+const VERSION = 'prod-20261201-2045';
 const ARQS = [
 "/campo/producao/",
 "/campo/producao/app.js",
