@@ -24,12 +24,13 @@ const COLS = [
   { c: 'H', t: '2ª Ordenha', k: 'ord2', w: 10, g: 'ord' },
   { c: 'I', t: '3ª Ordenha', k: 'ord3', w: 10, g: 'ord' },
   { c: 'J', t: 'Produção Vendida', k: 'vendida', w: 12, g: 'lei' },
-  { c: 'K', t: 'Leite Descarte', k: 'leiteDescarte', w: 10, g: 'lei' },
-  { c: 'L', t: 'Produção Total', calc: true, w: 12, g: 'lei' },
-  { c: 'M', t: 'Média Produzida', calc: true, w: 12, g: 'med' },
-  { c: 'N', t: 'Média Comercializada', calc: true, w: 15, g: 'med' },
-  { c: 'O', t: 'Tratador', k: 'tratador', w: 20, g: 'eq' },
-  { c: 'P', t: 'Ocorrências', k: 'ocorrencias', w: 58, g: 'eq' },
+  { c: 'K', t: 'Leite Bezerras', k: 'leiteBezerras', w: 10, g: 'lei' },
+  { c: 'L', t: 'Leite Descarte', k: 'leiteDescarte', w: 10, g: 'lei' },
+  { c: 'M', t: 'Produção Total', calc: true, w: 12, g: 'lei' },
+  { c: 'N', t: 'Média Produzida', calc: true, w: 12, g: 'med' },
+  { c: 'O', t: 'Média Comercializada', calc: true, w: 15, g: 'med' },
+  { c: 'P', t: 'Tratador', k: 'tratador', w: 20, g: 'eq' },
+  { c: 'Q', t: 'Ocorrências', k: 'ocorrencias', w: 58, g: 'eq' },
 ];
 const COR = { titulo: 'FF0F4C5C', reb: 'FF13606F', ord: 'FF3E7C88', lei: 'FF0F4C5C', med: 'FFB97A12', eq: 'FF5A6B70', A: 'FF16252A' };
 const SUAVE = { reb: 'FFEAF2F3', ord: 'FFF2F6F7', lei: 'FFEAF2F3', med: 'FFFDF3E1', eq: 'FFFFFFFF' };
@@ -37,8 +38,8 @@ const LINHA = { style: 'thin', color: { argb: 'FFD5DEDE' } };
 const BORDA = { top: LINHA, left: LINHA, bottom: LINHA, right: LINHA };
 
 function contas(r) {
-  const B = num(r.vacas), C = num(r.descarte), J = num(r.vendida), K = num(r.leiteDescarte);
-  const D = B == null ? null : B - (C || 0), L = J == null && K == null ? null : (J || 0) + (K || 0);
+  const B = num(r.vacas), C = num(r.descarte), J = num(r.vendida), Kb = num(r.leiteBezerras), K = num(r.leiteDescarte);
+  const D = B == null ? null : B - (C || 0), L = J == null && K == null && Kb == null ? null : (J || 0) + (Kb || 0) + (K || 0);
   return { D, L, M: L != null && B ? L / B : null, N: J != null && D ? J / D : null };
 }
 
@@ -55,20 +56,20 @@ export async function gerarPlanilha(dias) {
     ws.pageSetup.printTitlesRow = '4:4';
     COLS.forEach((c, i) => { ws.getColumn(i + 1).width = c.w; });
     // título (as mesmas palavras da planilha de sempre)
-    ws.mergeCells('A1:P1');
+    ws.mergeCells('A1:Q1');
     const t = ws.getCell('A1');
     t.value = `${nome} ACOMPANHAMENTO DIARIO DE PRODUÇÃO E OCORRÊNCIAS`;
     t.font = { name: 'Arial', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
     t.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COR.titulo } };
     t.alignment = { horizontal: 'center', vertical: 'middle' };
     ws.getRow(1).height = 34;
-    ws.mergeCells('A2:P2');
+    ws.mergeCells('A2:Q2');
     const s = ws.getCell('A2');
     s.value = `GTF Milk · gerada pelo app Produção diária em ${new Date().toLocaleDateString('pt-BR')}`;
     s.font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF5A6B70' } };
     s.alignment = { horizontal: 'center' };
     // faixa de grupos (linha 3)
-    const grupos = [['B3:F3', 'REBANHO', 'reb'], ['G3:I3', 'ORDENHAS (L)', 'ord'], ['J3:L3', 'LEITE (L)', 'lei'], ['M3:N3', 'MÉDIAS (L/vaca)', 'med'], ['O3:P3', 'EQUIPE E OCORRÊNCIAS', 'eq']];
+    const grupos = [['B3:F3', 'REBANHO', 'reb'], ['G3:I3', 'ORDENHAS (L)', 'ord'], ['J3:M3', 'LEITE (L)', 'lei'], ['N3:O3', 'MÉDIAS (L/vaca)', 'med'], ['P3:Q3', 'EQUIPE E OCORRÊNCIAS', 'eq']];
     for (const [rg, txt, g] of grupos) {
       ws.mergeCells(rg);
       const c = ws.getCell(rg.split(':')[0]);
@@ -113,21 +114,22 @@ export async function gerarPlanilha(dias) {
       });
       if (rec) {
         const k = contas(rec);
-        // as mesmas contas da planilha: D = B-C, L = SOMA(J:K), M = L/B, N = J/D
-        row.getCell(4).value = { formula: `B${r}-C${r}`, result: k.D ?? 0 };
-        row.getCell(12).value = { formula: `SUM(J${r}:K${r})`, result: k.L ?? 0 };
-        row.getCell(13).value = { formula: `IFERROR(L${r}/B${r},"")`, result: k.M ?? '' };
-        row.getCell(14).value = { formula: `IFERROR(J${r}/D${r},"")`, result: k.N ?? '' };
+        // as mesmas contas da planilha, com o leite das bezerras somado na produção total:
+        // D = B-C, M = SOMA(J:L), N = M/B, O = J/D
+        row.getCell('D').value = { formula: `B${r}-C${r}`, result: k.D ?? 0 };
+        row.getCell('M').value = { formula: `SUM(J${r}:L${r})`, result: k.L ?? 0 };
+        row.getCell('N').value = { formula: `IFERROR(M${r}/B${r},"")`, result: k.M ?? '' };
+        row.getCell('O').value = { formula: `IFERROR(J${r}/D${r},"")`, result: k.N ?? '' };
       }
       ['B', 'C', 'D', 'E', 'F'].forEach(col => (row.getCell(col).numFmt = '0'));
-      ['G', 'H', 'I', 'J', 'K', 'L'].forEach(col => (row.getCell(col).numFmt = '#,##0'));
-      ['M', 'N'].forEach(col => (row.getCell(col).numFmt = '0.00'));
+      ['G', 'H', 'I', 'J', 'K', 'L', 'M'].forEach(col => (row.getCell(col).numFmt = '#,##0'));
+      ['N', 'O'].forEach(col => (row.getCell(col).numFmt = '0.00'));
     }
     // resumo do mês
     const rf = r0 + nd - 1, rt = rf + 2, rm = rf + 3;
-    const lin = [[rt, 'TOTAL DO MÊS', { E: 'SUM', F: 'SUM', G: 'SUM', H: 'SUM', I: 'SUM', J: 'SUM', K: 'SUM', L: 'SUM' }], [rm, 'MÉDIA DO MÊS', { B: 'AVERAGE', C: 'AVERAGE', D: 'AVERAGE', J: 'AVERAGE', K: 'AVERAGE', L: 'AVERAGE', M: 'AVERAGE', N: 'AVERAGE' }]];
+    const lin = [[rt, 'TOTAL DO MÊS', { E: 'SUM', F: 'SUM', G: 'SUM', H: 'SUM', I: 'SUM', J: 'SUM', K: 'SUM', L: 'SUM', M: 'SUM' }], [rm, 'MÉDIA DO MÊS', { B: 'AVERAGE', C: 'AVERAGE', D: 'AVERAGE', J: 'AVERAGE', K: 'AVERAGE', L: 'AVERAGE', M: 'AVERAGE', N: 'AVERAGE', O: 'AVERAGE' }]];
     const valores = Object.entries(dias).filter(([k2]) => k2.startsWith(m)).map(([, rr]) => ({ ...rr, ...contas(rr) }));
-    const campo = { B: 'vacas', C: 'descarte', D: 'D', E: 'paridas', F: 'secadas', G: 'ord1', H: 'ord2', I: 'ord3', J: 'vendida', K: 'leiteDescarte', L: 'L', M: 'M', N: 'N' };
+    const campo = { B: 'vacas', C: 'descarte', D: 'D', E: 'paridas', F: 'secadas', G: 'ord1', H: 'ord2', I: 'ord3', J: 'vendida', K: 'leiteBezerras', L: 'leiteDescarte', M: 'L', N: 'M', O: 'N' };
     for (const [r, rot, fs] of lin) {
       const row = ws.getRow(r);
       row.height = 22;
@@ -135,7 +137,7 @@ export async function gerarPlanilha(dias) {
       c1.value = rot; c1.font = { name: 'Arial', size: 9, bold: true, color: { argb: 'FFFFFFFF' } };
       c1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COR.titulo } };
       c1.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      for (let i = 2; i <= 14; i++) {
+      for (let i = 2; i <= 15; i++) {
         const col = COLS[i - 1].c, cell = row.getCell(i), f = fs[col];
         cell.border = BORDA;
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE3EFF0' } };
@@ -145,7 +147,7 @@ export async function gerarPlanilha(dias) {
         const vs = valores.map(v => num(v[campo[col]])).filter(v => v != null);
         const res = !vs.length ? 0 : f === 'SUM' ? vs.reduce((x, y) => x + y, 0) : vs.reduce((x, y) => x + y, 0) / vs.length;
         cell.value = { formula: f === 'SUM' ? `SUM(${col}${r0}:${col}${rf})` : `IFERROR(AVERAGE(${col}${r0}:${col}${rf}),"")`, result: vs.length ? res : f === 'SUM' ? 0 : '' };
-        cell.numFmt = 'MN'.includes(col) ? '0.00' : f === 'AVERAGE' && 'BCD'.includes(col) ? '0' : '#,##0';
+        cell.numFmt = 'NO'.includes(col) ? '0.00' : f === 'AVERAGE' && 'BCD'.includes(col) ? '0' : '#,##0';
       }
     }
   }
@@ -161,7 +163,7 @@ async function abrirPlanilha(arq) {
 }
 const serialParaIso = s => { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(s) * 864e5); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-const CAB = { 'media de animais na ordenha': 'vacas', 'vacas em descarte': 'descarte', 'vacas parida': 'paridas', 'vacas secada': 'secadas', '1a ordenha': 'ord1', '2a ordenha': 'ord2', '3a ordenha': 'ord3', 'producao vendida': 'vendida', 'leite descarte': 'leiteDescarte', tratador: 'tratador', ocorrencias: 'ocorrencias' };
+const CAB = { 'media de animais na ordenha': 'vacas', 'vacas em descarte': 'descarte', 'vacas parida': 'paridas', 'vacas secada': 'secadas', '1a ordenha': 'ord1', '2a ordenha': 'ord2', '3a ordenha': 'ord3', 'producao vendida': 'vendida', 'leite descarte': 'leiteDescarte', 'leite de descarte': 'leiteDescarte', 'leite bezerras': 'leiteBezerras', 'leite bezerra': 'leiteBezerras', 'leite para bezerras': 'leiteBezerras', 'leite p/ bezerras': 'leiteBezerras', tratador: 'tratador', ocorrencias: 'ocorrencias' };
 
 // planilha de produção (a do Paulo ou uma gerada pelo app): devolve { 'AAAA-MM-DD': {...} }
 export async function lerPlanilha(arq) {

@@ -10,7 +10,7 @@ const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const TRAT_PADRAO = ['Lucas', 'Luan', 'Matheus', 'Otávio'];
 const OCORR_PADRAO = ['Manejo reprodutivo', 'Coleta CCS', 'Atraso na ordenha', 'Falta de energia', 'Dia chuvoso', 'Troca de silo'];
-const NUMS = ['vacas', 'descarte', 'paridas', 'secadas', 'ord1', 'ord2', 'ord3', 'vendida', 'leiteDescarte'];
+const NUMS = ['vacas', 'descarte', 'paridas', 'secadas', 'ord1', 'ord2', 'ord3', 'vendida', 'leiteBezerras', 'leiteDescarte'];
 
 // ---------- armazenamento ----------
 const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
@@ -33,9 +33,9 @@ const diasDoMes = m => { const [a, mm] = m.split('-').map(Number); return new Da
 // ---------- contas (iguais às da planilha) ----------
 const n = v => (v === '' || v == null || Number.isNaN(+v) ? null : +v);
 function contas(r) {
-  const B = n(r.vacas), C = n(r.descarte), J = n(r.vendida), K = n(r.leiteDescarte);
+  const B = n(r.vacas), C = n(r.descarte), J = n(r.vendida), Kb = n(r.leiteBezerras), K = n(r.leiteDescarte);
   const D = B == null ? null : B - (C || 0);                 // D = B - C
-  const L = J == null && K == null ? null : (J || 0) + (K || 0); // L = SOMA(J:K)
+  const L = J == null && K == null && Kb == null ? null : (J || 0) + (Kb || 0) + (K || 0); // total = vendida + bezerras + descarte
   const M = L != null && B ? L / B : null;                    // M = L / B
   const N = J != null && D ? J / D : null;                    // N = J / D
   return { D, L, M, N };
@@ -122,7 +122,8 @@ function telaLancar() {
     <div><small>Média comerc.</small><b>${fmt(c.N, 2)}</b> <i>L/vaca</i></div>
   </div>
   <section class="card"><h2>Leite</h2>
-    <div class="grid2">${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'Último dia: ' + fmt(a.vendida) + ' L' : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', 'grande', a && a.leiteDescarte != null ? 'Último dia: ' + fmt(a.leiteDescarte) + ' L' : '')}</div>
+    ${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'Último dia: ' + fmt(a.vendida) + ' L' : '')}
+    <div class="grid2" style="margin-top:12px">${numIn('leiteBezerras', 'Leite p/ bezerras', 'L', '', a && a.leiteBezerras != null ? 'Último dia: ' + fmt(a.leiteBezerras) + ' L' : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', '', a && a.leiteDescarte != null ? 'Último dia: ' + fmt(a.leiteDescarte) + ' L' : '')}</div>
     <p class="dica" style="margin-top:12px"><b>Ordenhas</b> <i>(opcional)</i></p>
     <div class="grid3">${numIn('ord1', '1ª ordenha', 'L')}${numIn('ord2', '2ª ordenha', 'L')}${numIn('ord3', '3ª ordenha', 'L')}</div>
     ${somaOrd ? `<div class="calc"><span>Soma das ordenhas</span><b>${fmt(somaOrd)} L</b></div>` : ''}
@@ -151,7 +152,7 @@ function resumoMes(m) {
   const media = f => { const v = rs.map(f).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   return {
     rs, n: rs.length,
-    vendida: soma(x => n(x.r.vendida)), descarte: soma(x => n(x.r.leiteDescarte)), total: soma(x => x.c.L),
+    vendida: soma(x => n(x.r.vendida)), descarte: soma(x => n(x.r.leiteDescarte)), bezerras: soma(x => n(x.r.leiteBezerras)), total: soma(x => x.c.L),
     mediaVend: media(x => n(x.r.vendida)), M: media(x => x.c.M), N: media(x => x.c.N), vacas: media(x => n(x.r.vacas)),
     paridas: soma(x => n(x.r.paridas)), secadas: soma(x => n(x.r.secadas)),
   };
@@ -176,7 +177,7 @@ function telaMes() {
     const k = `${mesSel}-${pad(d)}`, r = dias[k], dt = deIso(k);
     if (!r || !temDados(r)) { linhas.push(`<button class="dl vazio" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><small>Sem lançamento — toque para lançar</small></span></button>`); continue; }
     const c = contas(r);
-    linhas.push(`<button class="dl" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L vendidos · ${fmt(c.N, 1)} L/vaca</b><small>${[n(r.vacas) != null ? fmt(n(r.vacas)) + ' vacas' : '', n(r.leiteDescarte) ? 'descarte ' + fmt(n(r.leiteDescarte)) + ' L' : '', r.tratador || ''].filter(Boolean).join(' · ')}</small>${r.ocorrencias ? `<small class="oc">⚑ ${esc(r.ocorrencias)}</small>` : ''}</span></button>`);
+    linhas.push(`<button class="dl" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L vendidos · ${fmt(c.N, 1)} L/vaca</b><small>${[n(r.vacas) != null ? fmt(n(r.vacas)) + ' vacas' : '', n(r.leiteBezerras) ? 'bezerras ' + fmt(n(r.leiteBezerras)) + ' L' : '', n(r.leiteDescarte) ? 'descarte ' + fmt(n(r.leiteDescarte)) + ' L' : '', r.tratador || ''].filter(Boolean).join(' · ')}</small>${r.ocorrencias ? `<small class="oc">⚑ ${esc(r.ocorrencias)}</small>` : ''}</span></button>`);
   }
   return `
   <div class="mes-nav"><button class="ic-btn" data-act="mes" data-d="-1" aria-label="Mês anterior">‹</button><b>${nomeMes(mesSel)}</b><button class="ic-btn" data-act="mes" data-d="1" aria-label="Próximo mês" ${mesSel >= mesDe(hoje()) ? 'disabled style="opacity:.35"' : ''}>›</button></div>
@@ -186,6 +187,7 @@ function telaMes() {
     <div class="kpi dest"><small>Média comercializada</small><b>${fmt(s.N, 2)}</b> <i>L/vaca</i></div>
     <div class="kpi"><small>Média vendida por dia</small><b>${fmt(s.mediaVend)}</b> <i>L</i></div>
     <div class="kpi"><small>Média produzida</small><b>${fmt(s.M, 2)}</b> <i>L/vaca</i></div>
+    <div class="kpi"><small>Leite p/ bezerras no mês</small><b>${fmt(s.bezerras)}</b> <i>L</i></div>
     <div class="kpi"><small>Leite descarte no mês</small><b>${fmt(s.descarte)}</b> <i>L</i></div>
     <div class="kpi"><small>Vacas na ordenha (média)</small><b>${fmt(s.vacas)}</b></div>
     <div class="kpi"><small>Paridas · Secadas</small><b>${fmt(s.paridas)} · ${fmt(s.secadas)}</b></div>
