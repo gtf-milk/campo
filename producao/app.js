@@ -264,10 +264,10 @@ function telaPlanilha() {
 
 
 // ---------- trato: tabela de arraçoamento (só consulta) ----------
-const tabelaTrato = () => ler(K_TRATO, null) || TRATO_PADRAO;
+const tabelaTrato = () => TRATO_PADRAO; // travada: só muda quando vier planilha nova
+try { localStorage.removeItem(K_TRATO); } catch {}
 const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
 const fmtKg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: v < 100 ? 2 : 1, maximumFractionDigits: v < 100 ? 2 : 1 });
-let confTabela = false;
 function telaTrato() {
   const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
   const vs = ler(K_TVACAS, {}), vacas = maisPerto(l, vs[l.aba] ?? l.vacas[Math.floor(l.vacas.length / 2)]);
@@ -291,11 +291,7 @@ function telaTrato() {
     </tbody></table>
     ${l.tratos > 1 ? `<p class="dica">Por dia (${l.tratos} tratos): <b>${fmtKg(tot * vacas)} kg</b> no total.</p>` : ''}
   </section>
-  <section class="card"><h2>Chegou tabela nova?</h2>
-    <p class="mut" style="margin-top:0">Escolha o arquivo do nutricionista (.xls ou .xlsx, uma aba por lote) e o app passa a mostrar a nova.</p>
-    <label class="btn lin full" style="cursor:pointer">Escolher tabela do trato<input type="file" id="imp-trato" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
-    ${ler(K_TRATO, null) ? (confTabela ? `<div class="row" style="margin-top:10px"><span class="mut" style="flex:1 1 100%">Voltar para a tabela de ${TRATO_PADRAO.data.split('-').reverse().join('/')}?</span><button class="btn lin" data-act="tab-nao">Não</button><button class="btn perigo" data-act="tab-sim">Voltar</button></div>` : `<button class="btn lin full" style="margin-top:8px" data-act="tab-orig">Voltar para a tabela original</button>`) : ''}
-  </section>`;
+  <p class="dica" style="text-align:center">🔒 Tabela travada: os dados da dieta não mudam pelo app. Só são trocados quando chegar planilha nova do nutricionista.</p>`;
 }
 function maisPerto(l, v) { // trava nos números que vêm na tabela (de 2 em 2)
   if (!l.vacas || !l.vacas.length) return Math.max(1, Math.round(v) || 1);
@@ -351,7 +347,7 @@ document.addEventListener('click', e => {
     const i = oc.sel.indexOf(d.oc); i >= 0 ? oc.sel.splice(i, 1) : oc.sel.push(d.oc);
     b.setAttribute('aria-pressed', i < 0); comporOcorr(); salvarForm(); return;
   }
-  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); confTabela = false; render(); return; }
+  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); render(); return; }
   if (d.tv) {
     const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
     const atual = maisPerto(l, +$('#t-vacas').textContent), i = l.vacas.indexOf(atual), j = Math.max(0, Math.min(l.vacas.length - 1, i + +d.tv));
@@ -380,24 +376,10 @@ document.addEventListener('click', e => {
       salvarTudo(); gravar(K_SEM, true); render(); toast(`${c} dias trazidos da planilha do Paulo.`); return;
     }
     case 'semente-nao': gravar(K_SEM, true); render(); return;
-    case 'tab-orig': confTabela = true; render(); return;
-    case 'tab-nao': confTabela = false; render(); return;
-    case 'tab-sim': localStorage.removeItem(K_TRATO); gravar(K_TLOTE, 0); confTabela = false; render(); toast('Voltou a tabela original.'); return;
     case 'exp-share': case 'exp-baixar': exportar(d.act === 'exp-share', b); return;
   }
 });
 document.addEventListener('change', async e => {
-  if (e.target.id === 'imp-trato' && e.target.files[0]) {
-    const arq = e.target.files[0]; e.target.value = '';
-    toast('Lendo a tabela…');
-    try {
-      const { lerTabelaTrato } = await import('./planilha.js');
-      const tab = await lerTabelaTrato(arq);
-      gravar(K_TRATO, tab); gravar(K_TLOTE, 0); render();
-      toast(`Tabela nova: ${tab.lotes.length} lotes.`);
-    } catch (err) { console.error(err); toast('Não consegui ler essa tabela. Ela precisa ter uma aba por lote com "Ingredientes" e "Kg/vaca/dia".'); }
-    return;
-  }
   if (e.target.id !== 'imp' || !e.target.files[0]) return;
   const arq = e.target.files[0]; e.target.value = '';
   toast('Lendo a planilha…');
