@@ -129,7 +129,7 @@ function telaLancar() {
     ${somaOrd ? `<div class="calc"><span>Soma das ordenhas</span><b>${fmt(somaOrd)} L</b></div>` : ''}
   </section>
   <section class="card"><h2>Rebanho</h2>
-    <div class="grid2">${numIn('vacas', 'Vacas na ordenha <i>(média)</i>', 'vacas')}${numIn('descarte', 'Vacas em descarte', 'vacas')}</div>
+    <div class="grid2">${numIn('vacas', 'Vacas na ordenha', 'vacas')}${numIn('descarte', 'Vacas em descarte', 'vacas')}</div>
     <div class="calc"><span>Vacas aproveitando leite</span><b>${fmt(c.D)}</b></div>
     <div class="grid2" style="margin-top:12px">${stepIn('paridas', 'Vacas paridas')}${stepIn('secadas', 'Vacas secadas')}</div>
   </section>
