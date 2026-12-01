@@ -106,7 +106,7 @@ function telaLancar() {
   const trats = tratadores(), sel = String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean);
   const extras = sel.filter(t => !trats.includes(t));
   const somaOrd = ['ord1', 'ord2', 'ord3'].reduce((t, k) => t + (n(r[k]) || 0), 0);
-  const numIn = (k, lbl, un, cls = '', ph = '') => `<div class="f"><label for="f-${k}">${lbl}</label><div class="unid"><input class="num ${cls}" id="f-${k}" data-k="${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${esc(r[k] ?? '')}" placeholder="${esc(ph)}"><span>${un}</span></div></div>`;
+  const numIn = (k, lbl, un, cls = '', dica = '') => `<div class="f"><label for="f-${k}">${lbl}</label><div class="unid"><input class="num ${cls}" id="f-${k}" data-k="${k}" inputmode="decimal" enterkeyhint="next" autocomplete="off" value="${esc(r[k] ?? '')}"><span>${un}</span></div>${dica ? `<small class="mut" style="font-size:12px">${esc(dica)}</small>` : ''}</div>`;
   const stepIn = (k, lbl) => `<div class="f"><label for="f-${k}">${lbl}</label><div class="step"><button data-step="${k}" data-d="-1" aria-label="Menos">−</button><input id="f-${k}" data-k="${k}" inputmode="numeric" value="${esc(r[k] ?? '')}" placeholder="0"><button data-step="${k}" data-d="1" aria-label="Mais">+</button></div></div>`;
   return `
   <div class="dia-nav">
@@ -122,7 +122,7 @@ function telaLancar() {
     <div><small>Média comerc.</small><b>${fmt(c.N, 2)}</b> <i>L/vaca</i></div>
   </div>
   <section class="card"><h2>Leite</h2>
-    <div class="grid2">${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'ontem ' + fmt(a.vendida) : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', 'grande', a && a.leiteDescarte != null ? 'antes ' + fmt(a.leiteDescarte) : '')}</div>
+    <div class="grid2">${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'Último dia: ' + fmt(a.vendida) + ' L' : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', 'grande', a && a.leiteDescarte != null ? 'Último dia: ' + fmt(a.leiteDescarte) + ' L' : '')}</div>
     <p class="dica" style="margin-top:12px"><b>Ordenhas</b> <i>(opcional)</i></p>
     <div class="grid3">${numIn('ord1', '1ª ordenha', 'L')}${numIn('ord2', '2ª ordenha', 'L')}${numIn('ord3', '3ª ordenha', 'L')}</div>
     ${somaOrd ? `<div class="calc"><span>Soma das ordenhas</span><b>${fmt(somaOrd)} L</b></div>` : ''}
