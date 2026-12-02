@@ -108,6 +108,21 @@ function salvarForm() {
   }, 350);
 }
 
+// ---------- ícones (linha, 24px) ----------
+const ICO = {
+  leite: '<path d="M9 3h6"/><path d="M10 3v2.5L7.5 8.5V19a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2V8.5L14 5.5V3"/><path d="M7.5 12.5h9"/>',
+  rebanho: '<path d="M7 7c0-1.7 2.2-3 5-3s5 1.3 5 3c0 2.5-.6 4.8-1.6 6.6H8.6C7.6 11.8 7 9.5 7 7Z"/><rect x="7.4" y="13.4" width="9.2" height="6.8" rx="3.3"/><path d="M7.1 7.6C5.6 7 4 7.3 2.8 8.5c1.2 1.1 2.8 1.4 4.6 1"/><path d="M16.9 7.6c1.5-.6 3.1-.3 4.3.9-1.2 1.1-2.8 1.4-4.6 1"/><path d="M10.3 16.8h.01M13.7 16.8h.01M10.2 9.3h.01M13.8 9.3h.01" stroke-width="2.6"/>',
+  tratador: '<path d="M2.5 15.2c3.6 1.6 15.4 1.6 19 0"/><path d="M6.5 15.2v-4.4C6.5 8.2 9 6 12 6s5.5 2.2 5.5 4.8v4.4"/><path d="M6.6 12.4h10.8"/>',
+  ocorr: '<path d="M5 21V4"/><path d="M5 4h11l-2.2 4L16 12H5"/>',
+  grafico: '<path d="M3 3v18h18"/><path d="m6.5 15 4-5 3.5 3 6-7"/>',
+  planilha: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  importar: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>',
+  trato: '<path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/>',
+  cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+};
+const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
+const tit = (k, t) => `<h2><span class="ico">${ic(k)}</span><span>${t}</span></h2>`;
+
 // ---------- telas ----------
 function telaLancar() {
   const r = form, c = contas(r), a = anterior(diaSel), ex = !!dias[diaSel];
@@ -126,27 +141,27 @@ function telaLancar() {
   ${eHoje ? '' : `<p style="text-align:center;margin:-4px 0 12px"><button class="hoje-btn" data-act="hoje">Voltar para hoje</button></p>`}
   ${r._herdado && a ? `<div class="aviso">Vacas em ordenha e em descarte vieram do último dia lançado. Confira e preencha o resto.</div>` : ''}
   <div class="res">
-    <div><small>Produção total</small><b>${fmt(c.L)}</b> <i>L</i></div>
+    <div><small>Produção total do dia</small><b>${fmt(c.L)}</b> <i>L</i></div>
     <div><small>Média produzida</small><b>${fmt(c.M, 2)}</b> <i>L/vaca</i></div>
     <div><small>Média comerc.</small><b>${fmt(c.N, 2)}</b> <i>L/vaca</i></div>
   </div>
-  <section class="card"><h2>Leite</h2>
+  <section class="card">${tit('leite', 'Leite')}
     ${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'Último dia: ' + fmt(a.vendida) + ' L' : '')}
     <div class="grid2" style="margin-top:12px">${numIn('leiteBezerras', 'Leite p/ bezerras', 'L', '', a && a.leiteBezerras != null ? 'Último dia: ' + fmt(a.leiteBezerras) + ' L' : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', '', a && a.leiteDescarte != null ? 'Último dia: ' + fmt(a.leiteDescarte) + ' L' : '')}</div>
-    <p class="dica" style="margin-top:12px"><b>Ordenhas</b> <i>(opcional)</i></p>
+    <p class="dica" style="margin:14px 0 8px"><b>Ordenhas</b> <i>(opcional)</i></p>
     <div class="grid3">${numIn('ord1', '1ª ordenha', 'L')}${numIn('ord2', '2ª ordenha', 'L')}${numIn('ord3', '3ª ordenha', 'L')}</div>
     ${somaOrd ? `<div class="calc"><span>Soma das ordenhas</span><b>${fmt(somaOrd)} L</b></div>` : ''}
   </section>
-  <section class="card"><h2>Rebanho</h2>
+  <section class="card">${tit('rebanho', 'Rebanho')}
     <div class="grid2">${numIn('vacas', 'Vacas na ordenha', 'vacas')}${numIn('descarte', 'Vacas em descarte', 'vacas')}</div>
     <div class="calc"><span>Vacas aproveitando leite</span><b>${fmt(c.D)}</b></div>
     <div class="grid2" style="margin-top:12px">${stepIn('paridas', 'Vacas paridas')}${stepIn('secadas', 'Vacas secadas')}</div>
   </section>
-  <section class="card"><h2>Tratador</h2>
+  <section class="card">${tit('tratador', 'Tratador')}
     <div class="chips">${trats.concat(extras).map(t => `<button class="chip" data-trat="${esc(t)}" aria-pressed="${sel.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="outro-trat" aria-pressed="${outroTrat}">Outro</button></div>
     ${outroTrat ? `<div class="f" style="margin-top:10px"><label for="f-trat-outro">Outro: quem foi?</label><div class="row"><input class="txt" id="f-trat-outro" placeholder="Nome" style="flex:1"><button class="btn pri" data-act="add-trat" style="flex:0 0 auto">Pôr</button></div></div>` : ''}
   </section>
-  <section class="card"><h2>Ocorrências</h2>
+  <section class="card">${tit('ocorr', 'Ocorrências')}
     <div class="chips">${OCORRENCIAS.map(o => `<button class="chip" data-oc="${esc(o)}" aria-pressed="${oc.sel.includes(o)}">${esc(o)}</button>`).join('')}<button class="chip" data-act="oc-outros" aria-pressed="${oc.outros}">Outros</button></div>
     ${oc.outros ? `<div class="f" style="margin-top:12px"><label for="f-oc-outros">Outros: o que ocorreu?</label><textarea id="f-oc-outros" rows="2" placeholder="Escreva o que aconteceu">${esc(oc.texto)}</textarea><small id="oc-falta" class="mut" style="color:var(--danger);font-weight:600" ${oc.texto.trim() ? 'hidden' : ''}>Escreva o que ocorreu para ficar registrado.</small></div>` : ''}
   </section>
@@ -198,12 +213,14 @@ function grafico(m, s, fora) {
   const linha = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.d).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
   const sel = pontoSel && pts.find(p => p.k === pontoSel);
   return `<svg class="graf2" viewBox="0 0 ${W} ${H}" role="img" aria-label="Leite vendido por dia em ${nomeMes(m)}">
-    ${ticks.map(t => `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="#DCE3E2" stroke-width="1"/><text x="${ml - 6}" y="${y(t) + 4}" font-size="10.5" text-anchor="end" fill="#5A6B70">${mil(t)}</text>`).join('')}
-    ${[1, 5, 10, 15, 20, 25, nd].filter((d, i, a) => a.indexOf(d) === i && (d === nd || nd - d > 2)).map(d => `<text x="${x(d)}" y="${H - 9}" font-size="10.5" text-anchor="middle" fill="#5A6B70">${d}</text>`).join('')}
-    ${med ? `<line x1="${ml}" x2="${W - mr}" y1="${y(med)}" y2="${y(med)}" stroke="#16252A" stroke-dasharray="4 4" stroke-width="1.2" opacity=".55"/>` : ''}
-    <path d="${linha}" fill="none" stroke="#13606F" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${ticks.map(t => `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="#E4DAC4" stroke-width="1"/><text x="${ml - 6}" y="${y(t) + 4}" font-size="10.5" text-anchor="end" fill="#6A6956">${mil(t)}</text>`).join('')}
+    ${[1, 5, 10, 15, 20, 25, nd].filter((d, i, a) => a.indexOf(d) === i && (d === nd || nd - d > 2)).map(d => `<text x="${x(d)}" y="${H - 9}" font-size="10.5" text-anchor="middle" fill="#6A6956">${d}</text>`).join('')}
+    ${med ? `<line x1="${ml}" x2="${W - mr}" y1="${y(med)}" y2="${y(med)}" stroke="#7A5232" stroke-dasharray="5 4" stroke-width="1.4" opacity=".85"/>` : ''}
+    <defs><linearGradient id="g-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A7550" stop-opacity=".22"/><stop offset="1" stop-color="#3A7550" stop-opacity="0"/></linearGradient></defs>
+    <path d="${linha} L${x(pts[pts.length - 1].d).toFixed(1)},${mt + h} L${x(pts[0].d).toFixed(1)},${mt + h} Z" fill="url(#g-area)"/>
+    <path d="${linha}" fill="none" stroke="#2C5B3B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
     ${sel ? `<line x1="${x(sel.d)}" x2="${x(sel.d)}" y1="${mt}" y2="${mt + h}" stroke="#16252A" stroke-width="1" opacity=".35"/>` : ''}
-    ${pts.map(p => { const f = fora[p.k], on = sel && sel.k === p.k; return `<circle cx="${x(p.d)}" cy="${y(p.v)}" r="${f ? 5.5 : on ? 5 : 3.5}" fill="${f ? '#C62828' : '#13606F'}" stroke="#fff" stroke-width="${f || on ? 2 : 1}"/>`; }).join('')}
+    ${pts.map(p => { const f = fora[p.k], on = sel && sel.k === p.k; return `<circle cx="${x(p.d)}" cy="${y(p.v)}" r="${f ? 5.5 : on ? 5 : 3.5}" fill="${f ? '#C62828' : '#2C5B3B'}" stroke="#fff" stroke-width="${f || on ? 2 : 1}"/>`; }).join('')}
     ${pts.map(p => `<rect class="toque" data-ponto="${p.k}" x="${x(p.d) - w / nd / 2}" y="${mt}" width="${w / nd}" height="${h}" fill="transparent"/>`).join('')}
   </svg>
   ${sel ? (() => { const r = dias[sel.k], f = fora[sel.k], dt = deIso(sel.k); return `<div class="ponto${f ? ' fora' : ''}"><b>${SEMANA[dt.getDay()]} ${dt.getDate()}/${pad(dt.getMonth() + 1)}: ${fmt(sel.v)} L vendidos</b><span>${f ? `${f.dev < 0 ? '▼' : '▲'} ${fmt(Math.abs(f.dev) * 100, 0)}% ${f.dev < 0 ? 'abaixo' : 'acima'} do normal (${fmt(f.base)} L)` : med ? `${sel.v >= med ? '+' : '−'}${fmt(Math.abs(sel.v - med))} L da média do mês` : ''}${r.ocorrencias ? ` · ${esc(r.ocorrencias)}` : ''}</span><button class="btn lin" data-abrir="${sel.k}" style="padding:7px 12px;font-size:14px">Abrir o dia</button></div>`; })() : `<p class="dica">Toque num ponto para ver o dia.</p>`}`;
@@ -232,7 +249,7 @@ function telaMes() {
     <div class="kpi"><small>Paridas · Secadas</small><b>${fmt(s.paridas)} · ${fmt(s.secadas)}</b></div>
     <div class="kpi"><small>Dias lançados</small><b>${s.n}</b> <i>de ${nd}</i></div>
   </div>
-  <section class="card"><h2>Leite vendido por dia</h2>${grafico(mesSel, s, fora)}
+  <section class="card">${tit('grafico', 'Leite vendido por dia')}${grafico(mesSel, s, fora)}
     <p class="leg"><span><i class="bola"></i>dia normal</span><span><i class="bola v"></i>fora do comum (mais de 5% longe do normal)</span><span><i class="tr"></i>média do mês${s.mediaVend ? ` (${fmt(s.mediaVend)} L)` : ''}</span></p>
     ${foraMes.length ? `<h3 style="margin:14px 0 6px;font-size:15px">Dias fora do comum</h3><div class="lista">${foraMes.map(k => { const r = dias[k], f = fora[k], dt = deIso(k); return `<button class="dl fora" data-abrir="${k}"><span class="d"><b>${dt.getDate()}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L · ${f.dev < 0 ? '▼' : '▲'} ${fmt(Math.abs(f.dev) * 100, 0)}% ${f.dev < 0 ? 'abaixo' : 'acima'}</b><small>${r.ocorrencias ? esc(r.ocorrencias) : 'Sem ocorrência anotada'}</small></span></button>`; }).join('')}</div>` : `<p class="dica">Nenhum dia fora do comum neste mês.</p>`}
   </section>` : `<p class="vazio-p">Nenhum dia lançado em ${nomeMes(mesSel)}.</p>`}
@@ -246,7 +263,7 @@ function telaPlanilha() {
   const velha = !ult || (Date.now() - new Date(ult).getTime()) / 864e5 > 7;
   return `
   ${semPend && !ler(K_SEM, false) ? `<div class="aviso"><b>Trazer os dados da planilha do Paulo?</b><br>São ${Object.keys(SEMENTE).length} dias já preenchidos (outubro e novembro de 2026).<div class="row" style="margin-top:10px"><button class="btn amb" data-act="semente">Trazer</button><button class="btn lin" data-act="semente-nao">Agora não</button></div></div>` : ''}
-  <section class="card"><h2>Gerar a planilha do Excel</h2>
+  <section class="card">${tit('planilha', 'Gerar a planilha do Excel')}
     <p class="mut" style="margin-top:0">Mesmas colunas da planilha de sempre, um mês por aba, com as contas prontas.</p>
     <div class="chips" id="per">${[['mes', 'Este mês'], ['3m', 'Últimos 3 meses'], ['tudo', 'Tudo']].map(([v, t], i) => `<button class="chip" data-per="${v}" aria-pressed="${i === 2}">${t}</button>`).join('')}</div>
     <div class="row" style="margin-top:12px">
@@ -256,7 +273,7 @@ function telaPlanilha() {
     <p class="dica">${ks.length ? `${ks.length} dias lançados · ${meses.length} ${meses.length === 1 ? 'mês' : 'meses'}` : 'Nenhum dia lançado ainda.'}</p>
   </section>
   <div class="aviso ${velha ? '' : 'ok'}">${ult ? `Última planilha gerada em ${new Date(ult).toLocaleDateString('pt-BR')}.` : 'Você ainda não gerou nenhuma planilha.'} ${velha ? 'Os dados ficam só neste celular: gere a planilha de vez em quando e guarde (WhatsApp, e-mail, Arquivos). Ela é a sua cópia de segurança.' : 'A planilha é a sua cópia de segurança.'}</div>
-  <section class="card"><h2>Trazer dados de uma planilha</h2>
+  <section class="card">${tit('importar', 'Trazer dados de uma planilha')}
     <p class="mut" style="margin-top:0">Escolha uma planilha no formato de sempre (ou uma gerada por aqui). Só entram os dias que ainda não estão no app.</p>
     <label class="btn lin full" style="cursor:pointer">Escolher planilha (.xlsx)<input type="file" id="imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
   </section>`;
@@ -278,7 +295,7 @@ function telaTrato() {
   <p class="mut" style="margin:0 0 10px">Tabela: <b>${esc(tab.arquivo || 'arraçoamento')}</b>${dt ? ` · ${dt}` : ''}</p>
   <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip" data-lote="${i}" aria-pressed="${i === li}">${esc(nomeLote(x))}</button>`).join('')}</div>
   <section class="card">
-    <h2>${esc(l.dieta || nomeLote(l))} · ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'} por dia</h2>
+    ${tit('trato', `${esc(l.dieta || nomeLote(l))} · ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'} por dia`)}
     <label class="mut" for="t-vacas" style="font-weight:700">Nº de vacas no lote</label>
     <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos" ${vacas <= l.vacas[0] ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais" ${vacas >= l.vacas[l.vacas.length - 1] ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
     <div class="chips" style="margin-top:8px">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
@@ -291,7 +308,7 @@ function telaTrato() {
     </tbody></table>
     ${l.tratos > 1 ? `<p class="dica">Por dia (${l.tratos} tratos): <b>${fmtKg(tot * vacas)} kg</b> no total.</p>` : ''}
   </section>
-  <p class="dica" style="text-align:center">🔒 Tabela travada: os dados da dieta não mudam pelo app. Só são trocados quando chegar planilha nova do nutricionista.</p>`;
+  <p class="trava">${ic('cadeado')}<span>Tabela travada: os dados da dieta não mudam pelo app. Só são trocados quando chegar planilha nova do nutricionista.</span></p>`;
 }
 function maisPerto(l, v) { // trava nos números que vêm na tabela (de 2 em 2)
   if (!l.vacas || !l.vacas.length) return Math.max(1, Math.round(v) || 1);
