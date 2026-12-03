@@ -17,6 +17,10 @@ const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 let dias = ler(K_DIAS, {});
 const salvarTudo = () => gravar(K_DIAS, dias);
+// rascunho: o que foi digitado e ainda NÃO foi salvo (fica no celular para não perder, mas não conta em nada)
+const K_RASC = 'prod.rascunhos.v1';
+let rasc = ler(K_RASC, {});
+const gravarRasc = () => gravar(K_RASC, rasc);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 // ---------- datas ----------
@@ -44,7 +48,7 @@ const fmt = (v, dec = 0) => (v == null ? '–' : v.toLocaleString('pt-BR', { min
 const temDados = r => r && (NUMS.some(k => n(r[k]) != null) || (r.tratador || '').trim() || (r.ocorrencias || '').trim());
 
 // ---------- estado da tela ----------
-let view = 'lancar', diaSel = hoje(), mesSel = mesDe(hoje()), form = null, outroTrat = false, confApagar = false;
+let view = 'lancar', diaSel = hoje(), mesSel = mesDe(hoje()), form = null, outroTrat = false, modo = 'novo', conf = null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function toast(t) {
@@ -58,14 +62,15 @@ function anterior(dia) { // último dia antes de "dia" que tem número de vacas
   return ks.length ? dias[ks[ks.length - 1]] : null;
 }
 function abrirDia(dia) {
-  diaSel = dia; confApagar = false;
-  const r = dias[dia];
-  if (r) form = { ...r };
+  if (form && diaSel !== dia && rasc[diaSel]) { const d0 = deIso(diaSel); toast(`O dia ${d0.getDate()}/${pad(d0.getMonth() + 1)} ficou SEM SALVAR.`); }
+  diaSel = dia; conf = null; outroTrat = false;
+  const r = dias[dia], rs = rasc[dia];
+  if (rs) { form = { ...rs }; modo = r ? 'editando' : 'novo'; }
+  else if (r) { form = { ...r }; modo = 'salvo'; }
   else {
     const a = anterior(dia) || {};
-    form = { vacas: a.vacas ?? '', descarte: a.descarte ?? '', _herdado: true };
+    form = { vacas: a.vacas ?? '', descarte: a.descarte ?? '', _herdado: true }; modo = 'novo';
   }
-  outroTrat = false;
   lerOcorr(form.ocorrencias);
 }
 function tratadores() {
@@ -91,21 +96,44 @@ function comporOcorr() {
   form.ocorrencias = partes.join(' / ');
 }
 
-// ---------- salvar (automático, a cada mudança) ----------
-let tSalvar = 0;
-function salvarForm() {
-  clearTimeout(tSalvar);
-  tSalvar = setTimeout(() => {
-    const r = {};
-    NUMS.forEach(k => { const v = n(form[k]); if (v != null) r[k] = v; });
-    if ((form.tratador || '').trim()) r.tratador = form.tratador.trim();
-    if ((form.ocorrencias || '').trim()) r.ocorrencias = form.ocorrencias.trim();
-    if (temDados(r)) { r.atualizado = new Date().toISOString(); dias[diaSel] = r; }
-    else delete dias[diaSel];
-    delete form._herdado;
-    if (salvarTudo()) $('#salvo').textContent = 'Salvo ✓';
-    else $('#salvo').textContent = 'Não salvou!';
-  }, 350);
+// ---------- salvar: só quando a pessoa confirma ----------
+const CAMPOS = [['vendida', 'Produção vendida', 'L'], ['leiteBezerras', 'Leite p/ bezerras', 'L'], ['leiteDescarte', 'Leite descarte', 'L'], ['ord1', '1ª ordenha', 'L'], ['ord2', '2ª ordenha', 'L'], ['ord3', '3ª ordenha', 'L'],
+  ['vacas', 'Vacas na ordenha', ''], ['descarte', 'Vacas em descarte', ''], ['paridas', 'Vacas paridas', ''], ['secadas', 'Vacas secadas', ''], ['tratador', 'Tratador', ''], ['ocorrencias', 'Ocorrências', '']];
+function limpo(f) { // só o que conta: números e textos preenchidos
+  const r = {};
+  NUMS.forEach(k => { const v = n(f[k]); if (v != null) r[k] = v; });
+  if ((f.tratador || '').trim()) r.tratador = f.tratador.trim();
+  if ((f.ocorrencias || '').trim()) r.ocorrencias = f.ocorrencias.trim();
+  return r;
+}
+const valorTxt = (k, v, un) => v == null || v === '' ? '—' : typeof v === 'number' ? fmt(v, v % 1 ? 1 : 0) + (un ? ' ' + un : '') : esc(v);
+function mudancas(antes, depois) {
+  return CAMPOS.filter(([k]) => (antes[k] ?? null) !== (depois[k] ?? null)).map(([k, t, un]) => ({ k, t, de: valorTxt(k, antes[k], un), para: valorTxt(k, depois[k], un) }));
+}
+const quando = t => { if (!t) return ''; const d = new Date(t); return `${d.toLocaleDateString('pt-BR')} às ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+let tRasc = 0;
+function guardarRascunho() { // guarda o que foi digitado como rascunho (não é o dia salvo)
+  if (modo === 'salvo') return;
+  clearTimeout(tRasc);
+  tRasc = setTimeout(() => {
+    const r = limpo(form), salvo = dias[diaSel];
+    const igual = salvo ? mudancas(salvo, r).length === 0 : !temDados(r) || (Object.keys(r).every(k => ['vacas', 'descarte'].includes(k)) && form._herdado);
+    if (igual) delete rasc[diaSel]; else rasc[diaSel] = { ...form, _em: new Date().toISOString() };
+    gravarRasc(); marcarEstado();
+  }, 300);
+}
+function marcarEstado() {
+  const e = $('#salvo'); if (!e) return;
+  e.textContent = view !== 'lancar' ? '' : rasc[diaSel] ? 'Não salvo' : dias[diaSel] ? 'Salvo ✓' : '';
+  e.classList.toggle('pend', !!rasc[diaSel] && view === 'lancar');
+  const st = $('#estado'); if (st) st.outerHTML = estadoHtml();
+}
+function estadoHtml() {
+  const r = dias[diaSel];
+  if (modo === 'salvo') return `<div class="aviso ok estado" id="estado"><b>✓ Dia salvo</b>${r && (r.salvoEm || r.atualizado) ? ` em ${quando(r.salvoEm || r.atualizado)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<div style="margin-top:10px"><button class="btn lin" data-act="alterar" style="padding:9px 14px;font-size:15px">Alterar este dia</button></div></div>`;
+  if (modo === 'editando') return `<div class="aviso estado alt" id="estado"><b>Alterando um dia já salvo.</b><br><small>A mudança só vale quando você tocar em <b>Salvar alteração</b>.</small></div>`;
+  if (rasc[diaSel]) return `<div class="aviso estado alt" id="estado"><b>Ainda NÃO salvo.</b><br><small>Confira os números e toque em <b>Salvar o dia</b> lá embaixo.</small></div>`;
+  return `<span id="estado" hidden></span>`;
 }
 
 // ---------- ícones (linha, 24px) ----------
@@ -139,12 +167,14 @@ function telaLancar() {
     <button class="ic-btn" data-act="dia" data-d="1" aria-label="Próximo dia" ${diaSel >= hoje() ? 'disabled style="opacity:.35"' : ''}>›</button>
   </div>
   ${eHoje ? '' : `<p style="text-align:center;margin:-4px 0 12px"><button class="hoje-btn" data-act="hoje">Voltar para hoje</button></p>`}
-  ${r._herdado && a ? `<div class="aviso">Vacas em ordenha e em descarte vieram do último dia lançado. Confira e preencha o resto.</div>` : ''}
+  ${estadoHtml()}
+  ${modo === 'novo' && r._herdado && a ? `<div class="aviso">Vacas em ordenha e em descarte vieram do último dia lançado. Confira e preencha o resto.</div>` : ''}
   <div class="res">
     <div><small>Produção total do dia</small><b>${fmt(c.L)}</b> <i>L</i></div>
     <div><small>Média produzida</small><b>${fmt(c.M, 2)}</b> <i>L/vaca</i></div>
     <div><small>Média comerc.</small><b>${fmt(c.N, 2)}</b> <i>L/vaca</i></div>
   </div>
+  <fieldset class="ff" ${modo === 'salvo' ? 'disabled' : ''}>
   <section class="card">${tit('leite', 'Leite')}
     ${numIn('vendida', 'Produção vendida', 'L', 'grande', a && a.vendida ? 'Último dia: ' + fmt(a.vendida) + ' L' : '')}
     <div class="grid2" style="margin-top:12px">${numIn('leiteBezerras', 'Leite p/ bezerras', 'L', '', a && a.leiteBezerras != null ? 'Último dia: ' + fmt(a.leiteBezerras) + ' L' : '')}${numIn('leiteDescarte', 'Leite descarte', 'L', '', a && a.leiteDescarte != null ? 'Último dia: ' + fmt(a.leiteDescarte) + ' L' : '')}</div>
@@ -165,8 +195,28 @@ function telaLancar() {
     <div class="chips">${OCORRENCIAS.map(o => `<button class="chip" data-oc="${esc(o)}" aria-pressed="${oc.sel.includes(o)}">${esc(o)}</button>`).join('')}<button class="chip" data-act="oc-outros" aria-pressed="${oc.outros}">Outros</button></div>
     ${oc.outros ? `<div class="f" style="margin-top:12px"><label for="f-oc-outros">Outros: o que ocorreu?</label><textarea id="f-oc-outros" rows="2" placeholder="Escreva o que aconteceu">${esc(oc.texto)}</textarea><small id="oc-falta" class="mut" style="color:var(--danger);font-weight:600" ${oc.texto.trim() ? 'hidden' : ''}>Escreva o que ocorreu para ficar registrado.</small></div>` : ''}
   </section>
-  ${ex ? (confApagar ? `<div class="card"><p style="margin:0 0 10px"><b>Apagar tudo do dia ${dt.getDate()}/${pad(dt.getMonth() + 1)}?</b></p><div class="row"><button class="btn lin" data-act="apagar-nao">Não</button><button class="btn perigo" data-act="apagar-sim">Apagar</button></div></div>` : `<button class="btn perigo full" data-act="apagar">Apagar este dia</button>`) : ''}
-  <p class="dica" style="text-align:center">Tudo é salvo sozinho enquanto você digita.</p>`;
+  </fieldset>
+  ${acoesHtml(dt)}`;
+}
+
+function acoesHtml(dt) {
+  const dm = `${dt.getDate()}/${pad(dt.getMonth() + 1)}`;
+  const lista = ms => `<ul class="conf-l">${ms.map(m => `<li><span>${m.t}</span><b>${m.de === '—' ? '' : `<s>${m.de}</s> → `}${m.para}</b></li>`).join('')}</ul>`;
+  if (conf === 'salvar') {
+    const ms = mudancas({}, limpo(form));
+    return `<div class="card conf" id="conf"><p class="conf-t">Salvar o dia ${dm} com estes números?</p>${lista(ms)}<div class="row"><button class="btn lin" data-act="conf-nao">Voltar</button><button class="btn pri" data-act="salvar-sim">Confirmar e salvar</button></div></div>`;
+  }
+  if (conf === 'alterar') return `<div class="card conf" id="conf"><p class="conf-t">O dia ${dm} já está salvo.<br>Tem certeza que quer alterar?</p><div class="row"><button class="btn lin" data-act="conf-nao">Não</button><button class="btn amb" data-act="alterar-sim">Sim, alterar</button></div></div>`;
+  if (conf === 'salvar-alt') {
+    const ms = mudancas(dias[diaSel] || {}, limpo(form));
+    return `<div class="card conf" id="conf"><p class="conf-t">Confirma a alteração do dia ${dm}?</p>${lista(ms)}<div class="row"><button class="btn lin" data-act="conf-nao">Voltar</button><button class="btn pri" data-act="salvar-alt-sim">Confirmar alteração</button></div></div>`;
+  }
+  if (conf === 'apagar') return `<div class="card conf" id="conf"><p class="conf-t">Apagar tudo do dia ${dm}?<br><small>Não tem como desfazer.</small></p><div class="row"><button class="btn lin" data-act="conf-nao">Não</button><button class="btn perigo" data-act="apagar-sim">Apagar</button></div></div>`;
+  if (modo === 'salvo') return `<button class="btn lin full grande-b" data-act="alterar">Alterar este dia</button>`;
+  if (modo === 'editando') return `<div class="row"><button class="btn lin" data-act="cancelar-alt">Cancelar alteração</button><button class="btn pri" data-act="salvar-alt">Salvar alteração</button></div>
+    <p style="text-align:center;margin-top:14px"><button class="btn perigo" data-act="apagar">Apagar este dia</button></p>`;
+  return `<button class="btn pri full grande-b" data-act="salvar">Salvar o dia</button>
+  <p class="dica" style="text-align:center">Enquanto não salvar, o que você digitou fica guardado como rascunho e não entra no mês nem na planilha.</p>`;
 }
 
 function resumoMes(m) {
@@ -231,6 +281,7 @@ function telaMes() {
   const linhas = [];
   for (let d = ult; d >= 1; d--) {
     const k = `${mesSel}-${pad(d)}`, r = dias[k], dt = deIso(k);
+    if (rasc[k]) { linhas.push(`<button class="dl rasc" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${r ? 'Alteração NÃO salva' : 'Lançamento NÃO salvo'}</b><small>Toque para conferir e salvar</small></span></button>`); continue; }
     if (!r || !temDados(r)) { linhas.push(`<button class="dl vazio" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><small>Sem lançamento — toque para lançar</small></span></button>`); continue; }
     const c = contas(r);
     linhas.push(`<button class="dl${fora[k] ? ' fora' : ''}" data-abrir="${k}"><span class="d"><b>${d}</b><small>${SEMANA[dt.getDay()]}</small></span><span class="t"><b>${fmt(n(r.vendida))} L vendidos · ${fmt(c.N, 1)} L/vaca</b><small>${[n(r.vacas) != null ? fmt(n(r.vacas)) + ' vacas' : '', n(r.leiteBezerras) ? 'bezerras ' + fmt(n(r.leiteBezerras)) + ' L' : '', n(r.leiteDescarte) ? 'descarte ' + fmt(n(r.leiteDescarte)) + ' L' : '', r.tratador || ''].filter(Boolean).join(' · ')}</small>${r.ocorrencias ? `<small class="oc">⚑ ${esc(r.ocorrencias)}</small>` : ''}</span></button>`);
@@ -261,7 +312,9 @@ function telaPlanilha() {
   const meses = [...new Set(ks.map(mesDe))];
   const semPend = Object.keys(SEMENTE).filter(k => !dias[k]).length;
   const velha = !ult || (Date.now() - new Date(ult).getTime()) / 864e5 > 7;
+  const pend = Object.keys(rasc).sort();
   return `
+  ${pend.length ? `<div class="aviso alt"><b>${pend.length === 1 ? '1 dia NÃO salvo' : pend.length + ' dias NÃO salvos'}</b> (não vão para a planilha):<div class="chips" style="margin-top:8px">${pend.map(k => { const d = deIso(k); return `<button class="chip mini" data-abrir="${k}">${d.getDate()}/${pad(d.getMonth() + 1)}</button>`; }).join('')}</div></div>` : ''}
   ${semPend && !ler(K_SEM, false) ? `<div class="aviso"><b>Trazer os dados da planilha do Paulo?</b><br>São ${Object.keys(SEMENTE).length} dias já preenchidos (outubro e novembro de 2026).<div class="row" style="margin-top:10px"><button class="btn amb" data-act="semente">Trazer</button><button class="btn lin" data-act="semente-nao">Agora não</button></div></div>` : ''}
   <section class="card">${tit('planilha', 'Gerar a planilha do Excel')}
     <p class="mut" style="margin-top:0">Mesmas colunas da planilha de sempre, um mês por aba, com as contas prontas.</p>
@@ -323,6 +376,7 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   if (view === 'lancar' && !form) abrirDia(diaSel);
   $('#main').innerHTML = view === 'lancar' ? telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTrato() : telaPlanilha();
+  marcarEstado();
 }
 function atualizarContas() { // só os números calculados, sem redesenhar a tela (não fecha o teclado)
   const c = contas(form);
@@ -335,7 +389,7 @@ function atualizarContas() { // só os números calculados, sem redesenhar a tel
 // ---------- eventos ----------
 document.addEventListener('input', e => {
   if (e.target.id === 'f-oc-outros') {
-    oc.texto = e.target.value; comporOcorr(); salvarForm();
+    oc.texto = e.target.value; comporOcorr(); guardarRascunho();
     const f = $('#oc-falta'); if (f) f.hidden = !!oc.texto.trim();
     return;
   }
@@ -344,7 +398,7 @@ document.addEventListener('input', e => {
   let v = e.target.value;
   if (k !== 'ocorrencias') { v = v.replace(/\s/g, ''); if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, ''); v = v.replace(',', '.'); }
   form[k] = v;
-  atualizarContas(); salvarForm();
+  atualizarContas(); guardarRascunho();
 });
 document.addEventListener('click', e => {
   const pt = e.target.closest('[data-ponto]');
@@ -352,17 +406,17 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-abrir]');
   if (!b) return;
   const d = b.dataset;
-  if (b.closest('nav') && d.v) { view = d.v; if (view === 'lancar') abrirDia(diaSel); $('#salvo').textContent = ''; render(); scrollTo(0, 0); return; }
+  if (b.closest('nav') && d.v) { view = d.v; if (view === 'lancar') abrirDia(diaSel); render(); scrollTo(0, 0); return; }
   if (d.abrir) { abrirDia(d.abrir); view = 'lancar'; render(); scrollTo(0, 0); return; }
-  if (d.step) { const v = Math.max(0, (n(form[d.step]) || 0) + +d.d); form[d.step] = v || ''; $('#f-' + d.step).value = form[d.step]; salvarForm(); return; }
+  if (d.step) { const v = Math.max(0, (n(form[d.step]) || 0) + +d.d); form[d.step] = v || ''; $('#f-' + d.step).value = form[d.step]; guardarRascunho(); return; }
   if (d.trat) {
     const sel = String(form.tratador || '').split('/').map(s => s.trim()).filter(Boolean);
     const i = sel.indexOf(d.trat); i >= 0 ? sel.splice(i, 1) : sel.push(d.trat);
-    form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); salvarForm(); return;
+    form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); guardarRascunho(); return;
   }
   if (d.oc) {
     const i = oc.sel.indexOf(d.oc); i >= 0 ? oc.sel.splice(i, 1) : oc.sel.push(d.oc);
-    b.setAttribute('aria-pressed', i < 0); comporOcorr(); salvarForm(); return;
+    b.setAttribute('aria-pressed', i < 0); comporOcorr(); guardarRascunho(); return;
   }
   if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); render(); return; }
   if (d.tv) {
@@ -376,18 +430,49 @@ document.addEventListener('click', e => {
     case 'dia': { const nd = maisDias(diaSel, +d.d); if (nd > hoje()) return; abrirDia(nd); render(); return; }
     case 'hoje': abrirDia(hoje()); render(); return;
     case 'mes': { const m = mesMais(mesSel, +d.d); if (m > mesDe(hoje())) return; mesSel = m; pontoSel = null; render(); return; }
-    case 'oc-outros': oc.outros = !oc.outros; comporOcorr(); salvarForm(); render(); if (oc.outros) setTimeout(() => $('#f-oc-outros')?.focus(), 50); return;
+    case 'oc-outros': oc.outros = !oc.outros; comporOcorr(); guardarRascunho(); render(); if (oc.outros) setTimeout(() => $('#f-oc-outros')?.focus(), 50); return;
     case 'outro-trat': outroTrat = !outroTrat; render(); if (outroTrat) setTimeout(() => $('#f-trat-outro')?.focus(), 50); return;
     case 'add-trat': {
       const nome = ($('#f-trat-outro')?.value || '').trim().replace(/\//g, ' ');
       if (!nome) { toast('Escreva o nome.'); $('#f-trat-outro')?.focus(); return; }
       const novos = ler(K_TRAT, []); if (!novos.includes(nome)) { novos.push(nome); gravar(K_TRAT, novos); }
       const sel = String(form.tratador || '').split('/').map(s => s.trim()).filter(Boolean); if (!sel.includes(nome)) sel.push(nome);
-      form.tratador = sel.join('/'); outroTrat = false; salvarForm(); render(); return;
+      form.tratador = sel.join('/'); outroTrat = false; guardarRascunho(); render(); return;
     }
-    case 'apagar': confApagar = true; render(); return;
-    case 'apagar-nao': confApagar = false; render(); return;
-    case 'apagar-sim': delete dias[diaSel]; salvarTudo(); abrirDia(diaSel); render(); toast('Dia apagado.'); return;
+    case 'salvar': {
+      clearTimeout(tRasc);
+      if (oc.outros && !oc.texto.trim()) { toast('Escreva o que ocorreu em Outros, ou desmarque.'); $('#f-oc-outros')?.focus(); return; }
+      if (n(form.vendida) == null) { toast('Preencha a produção vendida antes de salvar.'); $('#f-vendida')?.focus(); return; }
+      conf = 'salvar'; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    }
+    case 'salvar-sim': {
+      const r = limpo(form); r.salvoEm = new Date().toISOString();
+      dias[diaSel] = r; delete rasc[diaSel];
+      if (!salvarTudo()) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      gravarRasc(); modo = 'salvo'; conf = null; form = { ...r }; render(); scrollTo(0, 0);
+      const d0 = deIso(diaSel); toast(`Dia ${d0.getDate()}/${pad(d0.getMonth() + 1)} salvo ✓`); return;
+    }
+    case 'alterar': conf = 'alterar'; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    case 'alterar-sim': modo = 'editando'; conf = null; render(); scrollTo(0, 0); toast('Pode alterar. No fim, toque em Salvar alteração.'); return;
+    case 'salvar-alt': {
+      clearTimeout(tRasc);
+      if (oc.outros && !oc.texto.trim()) { toast('Escreva o que ocorreu em Outros, ou desmarque.'); $('#f-oc-outros')?.focus(); return; }
+      if (n(form.vendida) == null) { toast('A produção vendida não pode ficar vazia.'); $('#f-vendida')?.focus(); return; }
+      if (!mudancas(dias[diaSel] || {}, limpo(form)).length) { delete rasc[diaSel]; gravarRasc(); abrirDia(diaSel); render(); toast('Nada foi mudado.'); return; }
+      conf = 'salvar-alt'; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    }
+    case 'salvar-alt-sim': {
+      const velho = dias[diaSel] || {}, r = limpo(form), agora = new Date().toISOString();
+      r.salvoEm = velho.salvoEm || velho.atualizado || agora; r.alteradoEm = agora;
+      r.alteracoes = [...(velho.alteracoes || []), { em: agora, mud: mudancas(velho, r).map(m => [m.t, m.de, m.para]) }].slice(-10);
+      dias[diaSel] = r; delete rasc[diaSel];
+      if (!salvarTudo()) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      gravarRasc(); modo = 'salvo'; conf = null; form = { ...r }; lerOcorr(form.ocorrencias); render(); scrollTo(0, 0); toast('Alteração salva ✓'); return;
+    }
+    case 'cancelar-alt': delete rasc[diaSel]; gravarRasc(); form = null; abrirDia(diaSel); render(); scrollTo(0, 0); toast('Alteração cancelada. Ficou como estava.'); return;
+    case 'conf-nao': conf = null; render(); return;
+    case 'apagar': conf = 'apagar'; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    case 'apagar-sim': delete dias[diaSel]; delete rasc[diaSel]; salvarTudo(); gravarRasc(); form = null; abrirDia(diaSel); render(); toast('Dia apagado.'); return;
     case 'semente': {
       let c = 0; for (const [k, r] of Object.entries(SEMENTE)) if (!dias[k]) { dias[k] = { ...r }; c++; }
       salvarTudo(); gravar(K_SEM, true); render(); toast(`${c} dias trazidos da planilha do Paulo.`); return;

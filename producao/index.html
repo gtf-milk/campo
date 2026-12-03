@@ -147,6 +147,22 @@ h3{font-family:var(--fd);font-weight:800;font-size:19px;margin:20px 0 10px}
 .ponto span{color:var(--ink-2)}
 .ponto.fora{background:#FDECEA;border:1px solid #F3C1BC}
 .ponto.fora b{color:#B71C1C}
+.ff{border:0;margin:0;padding:0;min-width:0}
+.ff:disabled .num,.ff:disabled .step input,.ff:disabled textarea,.ff:disabled .txt{background:var(--surface-2);border-color:transparent;color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1}
+.ff:disabled .chip{opacity:.75}.ff:disabled .chip[aria-pressed=true]{opacity:1}
+.ff:disabled .step button{opacity:.35}
+.estado b{font-size:15px}.estado small{font-size:13px}
+.aviso.alt{background:#FDE9C8;border-color:#E9B35A;color:#5C3B00}
+.grande-b{padding:16px;font-size:18px;margin-top:4px}
+.conf{border:2px solid var(--brand);box-shadow:0 10px 30px -14px rgba(31,68,48,.6)}
+.conf-t{font-family:var(--fd);font-weight:800;font-size:19px;margin:0 0 12px;line-height:1.25}
+.conf-t small{font-family:var(--f);font-size:13px;font-weight:600;color:var(--danger)}
+.conf-l{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:0}
+.conf-l li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.conf-l li span{color:var(--ink-2)}.conf-l li b{text-align:right;font-variant-numeric:tabular-nums}
+.conf-l s{color:var(--danger);font-weight:600}
+.dl.rasc{border-color:#E9B35A;background:#FFF6E6}.dl.rasc .t b{color:#8A5300}
+.salvo.pend{background:#E3AE3C!important;color:#2B1B00!important}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -159,6 +175,6 @@ h3{font-family:var(--fd);font-weight:800;font-size:19px;margin:20px 0 10px}
   <button data-v="trato"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/></svg>Trato</button>
   <button data-v="planilha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>Planilha</button>
 </div></nav>
-<script type="module" src="app.js?v=20261201-2109"></script>
+<script type="module" src="app.js?v=20261203-0920"></script>
 </body>
 </html>
