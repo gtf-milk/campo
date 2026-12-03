@@ -3,7 +3,7 @@
 import { SEMENTE } from './semente.js';
 import { TRATO_PADRAO } from './trato-padrao.js';
 
-const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote';
+const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
@@ -338,39 +338,50 @@ const tabelaTrato = () => TRATO_PADRAO; // travada: só muda quando vier planilh
 try { localStorage.removeItem(K_TRATO); } catch {}
 const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
 const fmtKg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: v < 100 ? 2 : 1, maximumFractionDigits: v < 100 ? 2 : 1 });
+function loteAtual() { const tab = tabelaTrato(); return tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)]; }
+function tratosDe(l) { // nº de tratos por dia: o da planilha do nutricionista, ou o que foi escolhido aqui (1, 2 ou outro)
+  const t = ler(K_TTRATOS, {})[l.aba];
+  return t && t.n >= 1 ? { n: t.n, outro: !!t.outro } : { n: l.tratos || 1, outro: !!(t && t.outro) };
+}
+function vacasDe(l) {
+  const v = Math.round(+ler(K_TVACAS, {})[l.aba]);
+  return v >= 1 ? Math.min(999, v) : l.vacas[Math.floor(l.vacas.length / 2)] || 1;
+}
 function telaTrato() {
   const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
-  const vs = ler(K_TVACAS, {}), vacas = maisPerto(l, vs[l.aba] ?? l.vacas[Math.floor(l.vacas.length / 2)]);
-  const porTrato = kg => (kg * vacas) / l.tratos;
+  const vacas = vacasDe(l), tr = tratosDe(l), nT = tr.n;
+  const porTrato = kg => (kg * vacas) / nT;
   const tot = l.itens.reduce((t, i) => t + i.kg, 0);
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
+  const chipT = (v, t) => `<button class="chip" data-ttr="${v}" aria-pressed="${v === 'outro' ? tr.outro : !tr.outro && nT === +v}">${t}</button>`;
   return `
   <p class="mut" style="margin:0 0 10px">Tabela: <b>${esc(tab.arquivo || 'arraçoamento')}</b>${dt ? ` · ${dt}` : ''}</p>
   <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip" data-lote="${i}" aria-pressed="${i === li}">${esc(nomeLote(x))}</button>`).join('')}</div>
   <section class="card">
-    ${tit('trato', `${esc(l.dieta || nomeLote(l))} · ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'} por dia`)}
+    ${tit('trato', `${esc(l.dieta || nomeLote(l))}`)}
     <label class="mut" for="t-vacas" style="font-weight:700">Nº de vacas no lote</label>
-    <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos" ${vacas <= l.vacas[0] ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais" ${vacas >= l.vacas[l.vacas.length - 1] ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
-    <div class="chips" style="margin-top:8px">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
-    <p class="dica">Só os números da tabela do nutricionista (${l.vacas[0]} a ${l.vacas[l.vacas.length - 1]} vacas).</p>
+    <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos uma vaca" ${vacas <= 1 ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais uma vaca" ${vacas >= 999 ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
+    <p class="dica" style="margin:8px 0 4px">De uma em uma no − e +. Atalhos da tabela:</p>
+    <div class="chips">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
+    <label class="mut" style="font-weight:700;display:block;margin-top:16px">Nº de tratos por dia</label>
+    <div class="chips" style="margin-top:6px">${chipT('1', '1 trato')}${chipT('2', '2 tratos')}${chipT('outro', 'Outro')}</div>
+    ${tr.outro ? `<div class="f" style="margin-top:10px;max-width:220px"><label for="t-tratos-n">Outro: quantos tratos?</label><input class="num" id="t-tratos-n" inputmode="numeric" maxlength="1" value="${ler(K_TTRATOS, {})[l.aba]?.n || ''}" placeholder="Ex.: 3"><small class="mut" id="t-tratos-falta" style="color:var(--danger);font-weight:600" ${ler(K_TTRATOS, {})[l.aba]?.n ? 'hidden' : ''}>Escreva quantos tratos (1 a 6).</small></div>` : ''}
+    ${nT !== (l.tratos || 1) ? `<p class="dica">Na planilha do nutricionista este lote está com ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'}.</p>` : ''}
   </section>
   <section class="card">
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca</th><th>${l.tratos > 1 ? 'Por trato' : 'Por dia'}</th></tr></thead><tbody>
-      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td></tr>
+    <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas · ${nT} ${nT > 1 ? 'tratos' : 'trato'} por dia</b></p>
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Por trato</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td>${nT > 1 ? `<td>${fmtKg(i.kg * vacas)}</td>` : ''}</tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td>${nT > 1 ? `<td>${fmtKg(tot * vacas)}</td>` : ''}</tr>
     </tbody></table>
-    ${l.tratos > 1 ? `<p class="dica">Por dia (${l.tratos} tratos): <b>${fmtKg(tot * vacas)} kg</b> no total.</p>` : ''}
+    <p class="dica">Conta igual à da planilha: kg/vaca/dia × nº de vacas ÷ nº de tratos.</p>
   </section>
-  <p class="trava">${ic('cadeado')}<span>Tabela travada: os dados da dieta não mudam pelo app. Só são trocados quando chegar planilha nova do nutricionista.</span></p>`;
-}
-function maisPerto(l, v) { // trava nos números que vêm na tabela (de 2 em 2)
-  if (!l.vacas || !l.vacas.length) return Math.max(1, Math.round(v) || 1);
-  return l.vacas.reduce((m, x) => (Math.abs(x - v) < Math.abs(m - v) ? x : m), l.vacas[0]);
+  <p class="trava">${ic('cadeado')}<span>Os quilos por vaca da dieta são travados: só mudam quando chegar planilha nova do nutricionista. Vacas e tratos você escolhe aqui.</span></p>`;
 }
 function setVacas(v) {
-  const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
-  const vs = ler(K_TVACAS, {}); vs[l.aba] = maisPerto(l, v); gravar(K_TVACAS, vs);
+  const l = loteAtual(), vs = ler(K_TVACAS, {}); vs[l.aba] = Math.max(1, Math.min(999, Math.round(v) || 1)); gravar(K_TVACAS, vs);
 }
+function setTratos(l, t) { const o = ler(K_TTRATOS, {}); o[l.aba] = t; gravar(K_TTRATOS, o); }
 
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
@@ -388,6 +399,12 @@ function atualizarContas() { // só os números calculados, sem redesenhar a tel
 
 // ---------- eventos ----------
 document.addEventListener('input', e => {
+  if (e.target.id === 't-tratos-n') {
+    const v = parseInt(e.target.value.replace(/\D/g, ''), 10), l = loteAtual();
+    setTratos(l, { outro: true, n: v >= 1 && v <= 6 ? v : null });
+    const f = $('#t-tratos-falta'); if (f) f.hidden = v >= 1 && v <= 6;
+    return;
+  }
   if (e.target.id === 'f-oc-outros') {
     oc.texto = e.target.value; comporOcorr(); guardarRascunho();
     const f = $('#oc-falta'); if (f) f.hidden = !!oc.texto.trim();
@@ -419,10 +436,11 @@ document.addEventListener('click', e => {
     b.setAttribute('aria-pressed', i < 0); comporOcorr(); guardarRascunho(); return;
   }
   if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); render(); return; }
-  if (d.tv) {
-    const tab = tabelaTrato(), l = tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)];
-    const atual = maisPerto(l, +$('#t-vacas').textContent), i = l.vacas.indexOf(atual), j = Math.max(0, Math.min(l.vacas.length - 1, i + +d.tv));
-    setVacas(l.vacas[j]); render(); return;
+  if (d.tv) { const l = loteAtual(); setVacas(vacasDe(l) + +d.tv); render(); return; }
+  if (d.ttr) {
+    const l = loteAtual();
+    if (d.ttr === 'outro') { const t = ler(K_TTRATOS, {})[l.aba]; setTratos(l, t && t.outro ? null : { outro: true, n: null }); render(); if (!(t && t.outro)) setTimeout(() => $('#t-tratos-n')?.focus(), 50); return; }
+    setTratos(l, { n: +d.ttr, outro: false }); render(); return;
   }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
   if (d.per) { document.querySelectorAll('#per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return; }
@@ -482,6 +500,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 't-tratos-n') { render(); return; }
   if (e.target.id !== 'imp' || !e.target.files[0]) return;
   const arq = e.target.files[0]; e.target.value = '';
   toast('Lendo a planilha…');
