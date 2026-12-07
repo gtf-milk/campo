@@ -47,7 +47,7 @@ body.fim{padding-top:64px}
 <script>
 const sp = new URLSearchParams(location.hash.slice(1)), $ = id => document.getElementById(id), btn = $('go');
 const P = gtfIcsParams(sp), AV = !P && gtfIcsAvisoParam(sp);
-if (P) { const [y, mo, d] = P.d.split('-'); $('t').textContent = P.t; $('q').textContent = 'Avisar em ' + d + '/' + mo + '/' + y + ' às ' + P.h; }
+if (P) { const [y, mo, d] = P.d.split('-'); $('t').textContent = P.t; $('q').textContent = 'Avisar em ' + d + '/' + mo + '/' + y + ' às ' + P.h + (P.n ? '\n' + P.n : ''); $('q').style.whiteSpace = 'pre-line'; }
 else if (AV) { $('t').textContent = 'Aviso diário: ver os lembretes'; $('q').textContent = 'Todo dia às ' + AV; }
 else { $('t').textContent = 'Nada para pôr no Calendário'; $('q').textContent = 'Volte ao app e toque de novo no botão do aviso.'; }
 const destino = () => P ? 'lembrete.ics?' + new URLSearchParams(P).toString() : 'aviso.ics?h=' + encodeURIComponent(AV);

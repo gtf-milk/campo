@@ -1,7 +1,7 @@
 // Monta o arquivo de agenda (.ics) de um lembrete do Caderno de campo. Usado pela página agenda.html e pelo ev/sw.js.
 function gtfIcsParams(sp) {
-  const t = (sp.get('t') || '').trim().slice(0, 200), d = sp.get('d') || '', h = sp.get('h') || '';
-  return t && /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d\d:\d\d$/.test(h) ? { t, d, h } : null;
+  const t = (sp.get('t') || '').trim().slice(0, 200), d = sp.get('d') || '', h = sp.get('h') || '', n = (sp.get('n') || '').trim().slice(0, 400);
+  return t && /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d\d:\d\d$/.test(h) ? (n ? { t, d, h, n } : { t, d, h }) : null;
 }
 function gtfIcs(p) {
   const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -17,7 +17,7 @@ function gtfIcs(p) {
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GTF Milk//Caderno de campo//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'BEGIN:VTIMEZONE', 'TZID:America/Sao_Paulo', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:-0300', 'TZOFFSETTO:-0300', 'TZNAME:-03', 'END:STANDARD', 'END:VTIMEZONE',
     'BEGIN:VEVENT', 'UID:' + uid, 'DTSTAMP:' + now, 'DTSTART;TZID=America/Sao_Paulo:' + D + 'T' + H + '00', 'DURATION:PT10M',
-    'SUMMARY:' + esc('Lembrete: ' + p.t), 'DESCRIPTION:' + esc('Caderno de campo GTF Milk. Depois de fazer, marque como feito no app.'),
+    'SUMMARY:' + esc('Lembrete: ' + p.t), 'DESCRIPTION:' + esc((p.n ? p.n + '\n\n' : '') + 'Caderno de campo GTF Milk. Depois de fazer, marque como feito no app.'),
     'URL:https://gtf-milk.github.io/campo/', 'TRANSP:TRANSPARENT',
     'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(p.t), 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'];
   return L.map(fold).join('\r\n') + '\r\n';
