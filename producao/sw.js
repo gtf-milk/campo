@@ -1,5 +1,5 @@
 // Produção diária: guarda o app no celular para abrir sem internet.
-const VERSION = 'prod-20261203-1714';
+const VERSION = 'prod-20261209-1530';
 const ARQS = [
 "/campo/producao/",
 "/campo/producao/app.js",
@@ -18,7 +18,7 @@ const ARQS = [
 "/campo/producao/vendor/exceljs.min.js",
 "/campo/producao/vendor/xlsx.full.min.js"
 ];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARQS)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARQS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('prod-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const req = e.request;

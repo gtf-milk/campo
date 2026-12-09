@@ -42,14 +42,24 @@ function contas(r) {
   const D = B == null ? null : B - (C || 0), L = J == null && K == null && Kb == null ? null : (J || 0) + (Kb || 0) + (K || 0);
   return { D, L, M: L != null && B ? L / B : null, N: J != null && D ? J / D : null };
 }
+// dia lançado: número que ficou em branco sai como 0 na planilha (ex.: nenhuma vaca secada = 0)
+const NUMS = COLS.filter(c => c.k && c.k !== 'tratador' && c.k !== 'ocorrencias').map(c => c.k);
+const zerado = r => { const o = { ...r }; NUMS.forEach(k => { if (num(o[k]) == null) o[k] = 0; }); return o; };
+// nestas colunas o zero quer dizer "não anotado" (não existe dia com 0 vacas ou 0 L vendidos), então a média do mês não conta o zero
+const MEDIA_SEM_ZERO = 'BDJMNO';
 
-export async function gerarPlanilha(dias) {
+// dias = { 'AAAA-MM-DD': {...} }; periodo = { de, ate } em 'AAAA-MM-DD' (só entram as linhas desses dias)
+export async function gerarPlanilha(diasIn, periodo = {}) {
   const ExcelJS = await carregar('vendor/exceljs.min.js', 'ExcelJS');
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Produção diária GTF'; wb.created = new Date();
+  const dias = Object.fromEntries(Object.entries(diasIn).map(([k, r]) => [k, zerado(r)]));
   const meses = [...new Set(Object.keys(dias).map(k => k.slice(0, 7)))].sort();
   for (const m of meses) {
     const [a, mm] = m.split('-').map(Number), nd = new Date(a, mm, 0).getDate();
+    const d1 = periodo.de && periodo.de.slice(0, 7) === m ? +periodo.de.slice(8) : 1;
+    const d2 = periodo.ate && periodo.ate.slice(0, 7) === m ? Math.min(+periodo.ate.slice(8), nd) : nd;
+    const parcial = d1 > 1 || d2 < nd;
     const nome = `${MESES[mm - 1]} ${a}`;
     const ws = wb.addWorksheet(nome, { views: [{ state: 'frozen', xSplit: 1, ySplit: 4, showGridLines: false, zoomScale: 90 }], properties: { tabColor: { argb: COR.titulo } } });
     ws.pageSetup = { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 } };
@@ -65,7 +75,7 @@ export async function gerarPlanilha(dias) {
     ws.getRow(1).height = 34;
     ws.mergeCells('A2:Q2');
     const s = ws.getCell('A2');
-    s.value = `GTF Milk · gerada pelo app Produção diária em ${new Date().toLocaleDateString('pt-BR')}`;
+    s.value = `${parcial ? `Período: ${pad(d1)}/${pad(mm)}/${a} a ${pad(d2)}/${pad(mm)}/${a} · ` : ''}GTF Milk · gerada pelo app Produção diária em ${new Date().toLocaleDateString('pt-BR')}`;
     s.font = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF5A6B70' } };
     s.alignment = { horizontal: 'center' };
     // faixa de grupos (linha 3)
@@ -91,8 +101,8 @@ export async function gerarPlanilha(dias) {
     h.height = 44;
     // dias do mês
     const r0 = 5;
-    for (let d = 1; d <= nd; d++) {
-      const r = r0 + d - 1, key = `${m}-${pad(d)}`, rec = dias[key] || null, row = ws.getRow(r);
+    for (let d = d1; d <= d2; d++) {
+      const r = r0 + d - d1, key = `${m}-${pad(d)}`, rec = dias[key] || null, row = ws.getRow(r);
       const dt = new Date(Date.UTC(a, mm - 1, d)), fds = new Date(a, mm - 1, d).getDay() === 0;
       row.height = 20;
       const cA = row.getCell(1);
@@ -126,9 +136,10 @@ export async function gerarPlanilha(dias) {
       ['N', 'O'].forEach(col => (row.getCell(col).numFmt = '0.00'));
     }
     // resumo do mês
-    const rf = r0 + nd - 1, rt = rf + 2, rm = rf + 3;
-    const lin = [[rt, 'TOTAL DO MÊS', { E: 'SUM', F: 'SUM', G: 'SUM', H: 'SUM', I: 'SUM', J: 'SUM', K: 'SUM', L: 'SUM', M: 'SUM' }], [rm, 'MÉDIA DO MÊS', { B: 'AVERAGE', C: 'AVERAGE', D: 'AVERAGE', J: 'AVERAGE', K: 'AVERAGE', L: 'AVERAGE', M: 'AVERAGE', N: 'AVERAGE', O: 'AVERAGE' }]];
-    const valores = Object.entries(dias).filter(([k2]) => k2.startsWith(m)).map(([, rr]) => ({ ...rr, ...contas(rr) }));
+    const rf = r0 + d2 - d1, rt = rf + 2, rm = rf + 3;
+    const lin = [[rt, parcial ? 'TOTAL DO PERÍODO' : 'TOTAL DO MÊS',{ E: 'SUM', F: 'SUM', G: 'SUM', H: 'SUM', I: 'SUM', J: 'SUM', K: 'SUM', L: 'SUM', M: 'SUM' }], [rm, parcial ? 'MÉDIA DO PERÍODO' : 'MÉDIA DO MÊS',{ B: 'AVERAGE', C: 'AVERAGE', D: 'AVERAGE', J: 'AVERAGE', K: 'AVERAGE', L: 'AVERAGE', M: 'AVERAGE', N: 'AVERAGE', O: 'AVERAGE' }]];
+    const dentro = k2 => k2.startsWith(m) && +k2.slice(8) >= d1 && +k2.slice(8) <= d2;
+    const valores = Object.entries(dias).filter(([k2]) => dentro(k2)).map(([, rr]) => ({ ...rr, ...contas(rr) }));
     const campo = { B: 'vacas', C: 'descarte', D: 'D', E: 'paridas', F: 'secadas', G: 'ord1', H: 'ord2', I: 'ord3', J: 'vendida', K: 'leiteBezerras', L: 'leiteDescarte', M: 'L', N: 'M', O: 'N' };
     for (const [r, rot, fs] of lin) {
       const row = ws.getRow(r);
@@ -144,9 +155,11 @@ export async function gerarPlanilha(dias) {
         cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF0F4C5C' } };
         cell.alignment = { horizontal: 'center', vertical: 'middle' };
         if (!f) continue;
-        const vs = valores.map(v => num(v[campo[col]])).filter(v => v != null);
+        const semZero = f === 'AVERAGE' && MEDIA_SEM_ZERO.includes(col), faixa = `${col}${r0}:${col}${rf}`;
+        const vs = valores.map(v => num(v[campo[col]])).filter(v => v != null && (!semZero || v > 0));
         const res = !vs.length ? 0 : f === 'SUM' ? vs.reduce((x, y) => x + y, 0) : vs.reduce((x, y) => x + y, 0) / vs.length;
-        cell.value = { formula: f === 'SUM' ? `SUM(${col}${r0}:${col}${rf})` : `IFERROR(AVERAGE(${col}${r0}:${col}${rf}),"")`, result: vs.length ? res : f === 'SUM' ? 0 : '' };
+        const formula = f === 'SUM' ? `SUM(${faixa})` : semZero ? `IFERROR(AVERAGEIF(${faixa},">0"),"")` : `IFERROR(AVERAGE(${faixa}),"")`;
+        cell.value = { formula, result: vs.length ? res : f === 'SUM' ? 0 : '' };
         cell.numFmt = 'NO'.includes(col) ? '0.00' : f === 'AVERAGE' && 'BCD'.includes(col) ? '0' : '#,##0';
       }
     }

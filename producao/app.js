@@ -307,9 +307,37 @@ function telaMes() {
   <h3>Dias</h3><div class="lista">${linhas.join('')}</div>`;
 }
 
+// período da planilha: Este mês, Últimos 3 meses, Tudo ou Outro período (De/Até, obrigatório)
+let per = 'tudo', perDe = '', perAte = '';
+const dataBR = s => s.split('-').reverse().join('/');
+const fimDoMes = m => `${m}-${pad(diasDoMes(m))}`;
+function periodo() {
+  const mAtual = mesDe(hoje());
+  if (per === 'mes') return { de: `${mAtual}-01`, ate: fimDoMes(mAtual), txt: `em ${MESES[+mAtual.slice(5) - 1]}` };
+  if (per === '3m') return { de: `${mesMais(mAtual, -2)}-01`, ate: fimDoMes(mAtual), txt: 'nos últimos 3 meses' };
+  if (per === 'outro') {
+    if (!perDe || !perAte) return { erro: 'Escolha as duas datas: De e Até.' };
+    if (perDe > perAte) return { erro: 'A data "De" está depois da data "Até".' };
+    return { de: perDe, ate: perAte, txt: `de ${dataBR(perDe)} a ${dataBR(perAte)}` };
+  }
+  return { de: '0000-01-01', ate: fimDoMes(mAtual), txt: '' };
+}
+const diasNoPeriodo = p => Object.entries(dias).filter(([k, r]) => k >= p.de && k <= p.ate && temDados(r));
+function infoPeriodo() {
+  const p = periodo();
+  if (p.erro) return '';
+  if (per === 'tudo') { const ks = Object.keys(dias), ms = new Set(ks.map(mesDe)).size; return ks.length ? `${ks.length} dias lançados · ${ms} ${ms === 1 ? 'mês' : 'meses'}` : 'Nenhum dia lançado ainda.'; }
+  const q = diasNoPeriodo(p).length;
+  return `${q ? q : 'Nenhum'} ${q === 1 ? 'dia lançado' : 'dias lançados'} ${p.txt}.`;
+}
+function atualizarPeriodo() { // sem redesenhar a tela (não fecha o calendário)
+  const p = periodo(), i = $('#per-info'), f = $('#per-falta');
+  if (i) i.textContent = infoPeriodo();
+  if (f) { f.textContent = p.erro || ''; f.hidden = !p.erro; }
+}
+
 function telaPlanilha() {
-  const ks = Object.keys(dias).sort(), ult = ler(K_EXP, null);
-  const meses = [...new Set(ks.map(mesDe))];
+  const ult = ler(K_EXP, null);
   const semPend = Object.keys(SEMENTE).filter(k => !dias[k]).length;
   const velha = !ult || (Date.now() - new Date(ult).getTime()) / 864e5 > 7;
   const pend = Object.keys(rasc).sort();
@@ -318,12 +346,18 @@ function telaPlanilha() {
   ${semPend && !ler(K_SEM, false) ? `<div class="aviso"><b>Trazer os dados da planilha do Paulo?</b><br>São ${Object.keys(SEMENTE).length} dias já preenchidos (outubro e novembro de 2026).<div class="row" style="margin-top:10px"><button class="btn amb" data-act="semente">Trazer</button><button class="btn lin" data-act="semente-nao">Agora não</button></div></div>` : ''}
   <section class="card">${tit('planilha', 'Gerar a planilha do Excel')}
     <p class="mut" style="margin-top:0">Mesmas colunas da planilha de sempre, um mês por aba, com as contas prontas.</p>
-    <div class="chips" id="per">${[['mes', 'Este mês'], ['3m', 'Últimos 3 meses'], ['tudo', 'Tudo']].map(([v, t], i) => `<button class="chip" data-per="${v}" aria-pressed="${i === 2}">${t}</button>`).join('')}</div>
+    <div class="chips" id="per">${[['mes', 'Este mês'], ['3m', 'Últimos 3 meses'], ['tudo', 'Tudo'], ['outro', 'Outro período']].map(([v, t]) => `<button class="chip" data-per="${v}" aria-pressed="${per === v}">${t}</button>`).join('')}</div>
+    ${per === 'outro' ? `<p class="dica" style="margin:14px 0 6px"><b>Outro período: de que dia até que dia?</b></p>
+    <div class="grid2">
+      <div class="f"><label for="per-de">De</label><input type="date" class="txt data" id="per-de" value="${perDe}" max="${hoje()}"></div>
+      <div class="f"><label for="per-ate">Até</label><input type="date" class="txt data" id="per-ate" value="${perAte}" max="${hoje()}"></div>
+    </div>
+    <small id="per-falta" class="mut" style="display:block;margin-top:6px;color:var(--danger);font-weight:600" ${periodo().erro ? '' : 'hidden'}>${periodo().erro || ''}</small>` : ''}
     <div class="row" style="margin-top:12px">
       ${navigator.canShare ? `<button class="btn pri" data-act="exp-share">Enviar / salvar</button>` : ''}
       <button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="exp-baixar">Baixar</button>
     </div>
-    <p class="dica">${ks.length ? `${ks.length} dias lançados · ${meses.length} ${meses.length === 1 ? 'mês' : 'meses'}` : 'Nenhum dia lançado ainda.'}</p>
+    <p class="dica" id="per-info">${infoPeriodo()}</p>
   </section>
   <div class="aviso ${velha ? '' : 'ok'}">${ult ? `Última planilha gerada em ${new Date(ult).toLocaleDateString('pt-BR')}.` : 'Você ainda não gerou nenhuma planilha.'} ${velha ? 'Os dados ficam só neste celular: gere a planilha de vez em quando e guarde (WhatsApp, e-mail, Arquivos). Ela é a sua cópia de segurança.' : 'A planilha é a sua cópia de segurança.'}</div>
   <section class="card">${tit('importar', 'Trazer dados de uma planilha')}
@@ -399,6 +433,10 @@ function atualizarContas() { // só os números calculados, sem redesenhar a tel
 
 // ---------- eventos ----------
 document.addEventListener('input', e => {
+  if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
+    if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;
+    atualizarPeriodo(); return;
+  }
   if (e.target.id === 't-tratos-n') {
     const v = parseInt(e.target.value.replace(/\D/g, ''), 10), l = loteAtual();
     setTratos(l, { outro: true, n: v >= 1 && v <= 6 ? v : null });
@@ -443,7 +481,11 @@ document.addEventListener('click', e => {
     setTratos(l, { n: +d.ttr, outro: false }); render(); return;
   }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
-  if (d.per) { document.querySelectorAll('#per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return; }
+  if (d.per) {
+    per = d.per;
+    if (per === 'outro' && !perDe && !perAte) { perDe = `${mesDe(hoje())}-01`; perAte = hoje(); } // começa com este mês até hoje; troque as datas
+    render(); return;
+  }
   switch (d.act) {
     case 'dia': { const nd = maisDias(diaSel, +d.d); if (nd > hoje()) return; abrirDia(nd); render(); return; }
     case 'hoje': abrirDia(hoje()); render(); return;
@@ -501,6 +543,10 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 't-tratos-n') { render(); return; }
+  if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
+    if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;
+    atualizarPeriodo(); return;
+  }
   if (e.target.id !== 'imp' || !e.target.files[0]) return;
   const arq = e.target.files[0]; e.target.value = '';
   toast('Lendo a planilha…');
@@ -515,15 +561,15 @@ document.addEventListener('change', async e => {
 });
 
 async function exportar(compartilhar, botao) {
-  const per = document.querySelector('#per .chip[aria-pressed=true]')?.dataset.per || 'tudo';
-  const mAtual = mesDe(hoje()), de = per === 'mes' ? mAtual : per === '3m' ? mesMais(mAtual, -2) : '0000-00';
-  const sel = Object.fromEntries(Object.entries(dias).filter(([k, r]) => mesDe(k) >= de && temDados(r)));
+  const p = periodo();
+  if (p.erro) { toast(p.erro); atualizarPeriodo(); $(perDe ? '#per-ate' : '#per-de')?.focus(); return; }
+  const sel = Object.fromEntries(diasNoPeriodo(p));
   if (!Object.keys(sel).length) { toast('Não há dias lançados nesse período.'); return; }
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
   try {
     const { gerarPlanilha } = await import('./planilha.js');
-    const blob = await gerarPlanilha(sel);
-    const nome = `Producao diaria GTF ${hoje()}.xlsx`;
+    const blob = await gerarPlanilha(sel, per === 'outro' ? { de: p.de, ate: p.ate } : {});
+    const nome = per === 'outro' ? `Producao diaria GTF ${dataBR(p.de).replace(/\//g, '-')} a ${dataBR(p.ate).replace(/\//g, '-')}.xlsx` : `Producao diaria GTF ${hoje()}.xlsx`;
     const arq = new File([blob], nome, { type: blob.type });
     gravar(K_EXP, new Date().toISOString());
     if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
