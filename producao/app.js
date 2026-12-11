@@ -417,10 +417,225 @@ function setVacas(v) {
 }
 function setTratos(l, t) { const o = ler(K_TTRATOS, {}); o[l.aba] = t; gravar(K_TTRATOS, o); }
 
+// ---------- controle diário de sobras (aba Trato → Sobras do dia) ----------
+// Mesmas contas da planilha "Controle diário de sobra de alimentação":
+// diferença = consumo − real · teórico = consumo × kg/cab/dia · erro de carga % = (tratado − teórico) × 100 ÷ teórico · sobra % = sobra × 100 ÷ tratado
+const K_SOB = 'prod.sobras.v1', K_SOBR = 'prod.sobras.rasc.v1', K_TABA = 'prod.trato.aba';
+let sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {});
+const LOTES_SOB = [
+  { k: 'prim', nome: 'Primíparas', re: /PRIM/i },
+  { k: 'alta', nome: 'Alta', re: /ALTA/i },
+  { k: 'baixa', nome: 'Baixas', re: /BAIXA/i },
+  { k: 'ccs', nome: 'CCS', re: /CCS/i },
+  { k: 'pos', nome: 'Pós-parto', re: /P[ÓO]S[\s-]*PARTO/i },
+];
+const SB_CAMPOS = [['real', 'Animais (real)', 'cab'], ['consumo', 'Animais no consumo', 'cab'], ['tratado', 'Kg tratado', 'kg'], ['sobra', 'Kg sobra', 'kg']];
+let sb = { dia: hoje(), modo: 'novo', conf: null, form: null, outroTrat: false };
+function kgcbDe(lt) { // kg/cabeça/dia do lote, pela tabela do nutricionista (travada)
+  const l = tabelaTrato().lotes.find(x => lt.re.test(x.aba) || lt.re.test(x.dieta || ''));
+  return l ? Math.round(l.itens.reduce((t, i) => t + i.kg, 0) * 100) / 100 : null;
+}
+function sbContas(v, kgcb) {
+  const real = n(v.real), con = n(v.consumo), tr = n(v.tratado), so = n(v.sobra);
+  const dif = real != null && con != null ? con - real : null;
+  const teo = con != null && kgcb ? con * kgcb : null;
+  const erro = tr != null && teo ? ((tr - teo) * 100) / teo : null;
+  const base = tr || teo, pct = so != null && base ? (so * 100) / base : null;
+  return { dif, teo, erro, pct, sobreTeo: !tr && !!teo };
+}
+const sbNum = s => { let v = String(s ?? '').replace(/\s/g, ''); if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, ''); return v.replace(',', '.'); };
+function sbLimpo(f) {
+  const r = { lotes: {} };
+  for (const lt of LOTES_SOB) {
+    const v = (f.lotes || {})[lt.k] || {}, o = {};
+    for (const [c] of SB_CAMPOS) { const x = n(v[c]); if (x != null) o[c] = x; }
+    if (Object.keys(o).length) { o.kgcb = v.kgcb ?? kgcbDe(lt); r.lotes[lt.k] = o; }
+  }
+  if ((f.tratador || '').trim()) r.tratador = f.tratador.trim();
+  if ((f.obs || '').trim()) r.obs = f.obs.trim();
+  return r;
+}
+const sbTemDados = r => r && Object.keys(r.lotes || {}).length > 0;
+function sbAnterior(dia) { const ks = Object.keys(sobras).filter(k => k !== dia).sort(), antes = ks.filter(k => k < dia); return antes.length ? sobras[antes[antes.length - 1]] : ks.length ? sobras[ks[0]] : null; }
+function sbAbrir(dia) {
+  sb.dia = dia; sb.conf = null; sb.outroTrat = false;
+  const r = sobras[dia], rs = sobRasc[dia];
+  if (rs) { sb.form = JSON.parse(JSON.stringify(rs)); sb.modo = r ? 'editando' : 'novo'; }
+  else if (r) { sb.form = JSON.parse(JSON.stringify(r)); sb.modo = 'salvo'; }
+  else { // dia novo: traz o nº de animais do último dia salvo
+    const a = sbAnterior(dia), lotes = {};
+    if (a) for (const [k, v] of Object.entries(a.lotes || {})) lotes[k] = { real: v.real ?? '', consumo: v.consumo ?? '' };
+    sb.form = { lotes, tratador: '', obs: '', _herdado: !!a }; sb.modo = 'novo';
+  }
+}
+let tSb = 0;
+function sbRascunho() {
+  if (sb.modo === 'salvo') return;
+  clearTimeout(tSb);
+  tSb = setTimeout(() => {
+    const r = sbLimpo(sb.form), salvo = sobras[sb.dia];
+    const soHerdado = Object.values(r.lotes).every(v => Object.keys(v).every(c => ['real', 'consumo', 'kgcb'].includes(c))) && !r.tratador && !r.obs;
+    const igual = salvo ? JSON.stringify(sbLimpoSem(salvo)) === JSON.stringify(sbLimpoSem(r)) : !sbTemDados(r) || (sb.form._herdado && soHerdado);
+    if (igual) delete sobRasc[sb.dia]; else sobRasc[sb.dia] = { ...sb.form, _em: new Date().toISOString() };
+    gravar(K_SOBR, sobRasc);
+    const e = $('#sb-estado'); if (e) e.outerHTML = sbEstado();
+  }, 300);
+}
+const sbLimpoSem = r => { const { salvoEm, alteradoEm, alteracoes, ...x } = r; return x; };
+function sbEstado() {
+  const r = sobras[sb.dia];
+  if (sb.modo === 'salvo') return `<div class="aviso ok estado" id="sb-estado"><b>✓ Sobras do dia salvas</b>${r && r.salvoEm ? ` em ${quando(r.salvoEm)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<div style="margin-top:10px"><button class="btn lin" data-act="sb-alterar" style="padding:9px 14px;font-size:15px">Alterar este dia</button></div></div>`;
+  if (sb.modo === 'editando') return `<div class="aviso estado alt" id="sb-estado"><b>Alterando um dia já salvo.</b><br><small>Só vale quando tocar em <b>Salvar alteração</b>.</small></div>`;
+  if (sobRasc[sb.dia]) return `<div class="aviso estado alt" id="sb-estado"><b>Ainda NÃO salvo.</b><br><small>Confira e toque em <b>Salvar sobras do dia</b> lá embaixo.</small></div>`;
+  return `<span id="sb-estado" hidden></span>`;
+}
+const f1 = v => v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('pt-BR');
+function sbCalcHtml(lt) {
+  const v = sb.form.lotes[lt.k] || {}, kg = v.kgcb ?? kgcbDe(lt), c = sbContas(v, kg);
+  const corE = c.erro == null ? '' : Math.abs(c.erro) > 5 ? ' ruim' : '';
+  return `<div class="sb-calc" id="sb-calc-${lt.k}">
+    <span><small>Diferença de vacas</small><b>${c.dif == null ? '—' : (c.dif > 0 ? '+' : '') + c.dif}</b></span>
+    <span><small>Teórico</small><b>${c.teo == null ? '—' : f0(c.teo) + ' kg'}</b></span>
+    <span class="${corE}"><small>Erro de carga</small><b>${c.erro == null ? '—' : (c.erro > 0 ? '+' : '') + f1(c.erro) + '%'}</b></span>
+    <span><small>Sobra${c.sobreTeo ? ' (do teórico)' : ''}</small><b>${c.pct == null ? '—' : f1(c.pct) + '%'}</b></span></div>`;
+}
+function sbResumoMes(m) {
+  const ks = Object.keys(sobras).filter(k => mesDe(k) === m);
+  return LOTES_SOB.map(lt => {
+    let tr = 0, so = 0, teo = 0, trE = 0, nd = 0;
+    let soT = 0, base = 0;
+    for (const k of ks) { const v = (sobras[k].lotes || {})[lt.k]; if (!v) continue; nd++; const c = sbContas(v, v.kgcb); if (v.tratado != null) tr += v.tratado;
+      if (v.sobra != null) { soT += v.sobra; const bs = v.tratado || c.teo; if (bs) { so += v.sobra; base += bs; } }
+      if (c.teo && v.tratado != null) { teo += c.teo; trE += v.tratado; } }
+    return { lt, nd, tr, soT, pct: base ? (so * 100) / base : null, erro: teo ? ((trE - teo) * 100) / teo : null };
+  });
+}
+function telaSobras() {
+  if (!sb.form || sb.dia !== sb.form._dia) { sbAbrir(sb.dia); sb.form._dia = sb.dia; }
+  const dt = deIso(sb.dia), eHoje = sb.dia === hoje(), f = sb.form, trava = sb.modo === 'salvo';
+  const trats = [...new Set([...tratadores(), ...Object.values(sobras).flatMap(r => String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean))])];
+  const sel = String(f.tratador || '').split('/').map(s => s.trim()).filter(Boolean), extras = sel.filter(s => !trats.includes(s));
+  const inp = (lt, c, lbl, un) => `<div class="f"><label for="sb-${lt.k}-${c}">${lbl}</label><div class="unid"><input class="num" id="sb-${lt.k}-${c}" data-sb="${lt.k}.${c}" inputmode="decimal" autocomplete="off" value="${esc(((f.lotes[lt.k] || {})[c]) ?? '')}"><span>${un}</span></div></div>`;
+  const m = mesDe(sb.dia), res = sbResumoMes(m), temMes = res.some(x => x.nd);
+  return `
+  <div class="dia-nav">
+    <button class="ic-btn" data-act="sb-dia" data-d="-1" aria-label="Dia anterior">‹</button>
+    <b><small>${SEMANA_L[dt.getDay()]}${eHoje ? ' · hoje' : ''}</small>${dt.getDate()} de ${MESES[dt.getMonth()]}</b>
+    <button class="ic-btn" data-act="sb-dia" data-d="1" aria-label="Próximo dia" ${sb.dia >= hoje() ? 'disabled style="opacity:.35"' : ''}>›</button>
+  </div>
+  ${eHoje ? '' : `<p style="text-align:center;margin:-4px 0 10px"><button class="hoje-btn" data-act="sb-hoje">Voltar para hoje</button></p>`}
+  ${sbEstado()}
+  ${sb.modo === 'novo' && f._herdado ? `<div class="aviso">O nº de vacas veio do último dia salvo. Confira e anote o peso da sobra de cada lote.</div>` : ''}
+  <fieldset class="ff" ${trava ? 'disabled' : ''}>
+  ${LOTES_SOB.map(lt => { const kg = ((f.lotes[lt.k] || {}).kgcb) ?? kgcbDe(lt); return `<section class="card sb-lote">
+    ${tit('trato', `${lt.nome} <small class="sb-kg">${kg ? fmtKg(kg) + ' kg/cab/dia' : 'sem dieta na tabela'}</small>`)}
+    <div class="grid2">${inp(lt, 'consumo', 'Vacas usadas no cálculo', 'vacas')}${inp(lt, 'real', 'Vacas reais no lote', 'vacas')}</div>
+    <div class="grid2" style="margin-top:10px">${inp(lt, 'sobra', 'Peso da sobra', 'kg')}${inp(lt, 'tratado', 'Kg tratado <i>(opcional)</i>', 'kg')}</div>
+    ${sbCalcHtml(lt)}
+  </section>`; }).join('')}
+  <section class="card">${tit('tratador', 'Tratador')}
+    <div class="chips">${trats.concat(extras).map(t => `<button class="chip" data-sbtrat="${esc(t)}" aria-pressed="${sel.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="sb-outro-trat" aria-pressed="${sb.outroTrat}">Outro</button></div>
+    ${sb.outroTrat ? `<div class="f" style="margin-top:10px"><label for="sb-trat-outro">Outro: quem foi?</label><div class="row"><input class="txt" id="sb-trat-outro" placeholder="Nome" style="flex:1"><button class="btn pri" data-act="sb-add-trat" style="flex:0 0 auto">Pôr</button></div></div>` : ''}
+  </section>
+  <section class="card">${tit('ocorr', 'Observações')}
+    <textarea class="txt" id="sb-obs" data-sb="obs" rows="3" maxlength="400" placeholder="Ex.: ajuste da balança, chuva forte, troca de silo">${esc(f.obs || '')}</textarea>
+  </section>
+  </fieldset>
+  ${sbAcoes(dt)}
+  <section class="card" style="margin-top:14px">${tit('grafico', `Resumo de ${nomeMes(m)}`)}
+    ${temMes ? `<table class="tab"><thead><tr><th>Lote</th><th>Dias</th><th>Sobra (kg)</th><th>Sobra %</th><th>Erro carga</th></tr></thead><tbody>
+      ${res.map(x => `<tr><td>${x.lt.nome}</td><td>${x.nd}</td><td>${x.nd ? f0(x.soT) : '—'}</td><td class="b">${x.pct == null ? '—' : f1(x.pct) + '%'}</td><td>${x.erro == null ? '—' : (x.erro > 0 ? '+' : '') + f1(x.erro) + '%'}</td></tr>`).join('')}
+    </tbody></table><p class="dica">Sobra % = sobra ÷ kg tratado (ou ÷ teórico, nos dias sem o kg tratado). Erro de carga = tratado contra o teórico.</p>` : `<p class="dica" style="margin:0">Nenhum dia salvo neste mês ainda.</p>`}
+  </section>
+  <section class="card">${tit('planilha', 'Planilha de sobras')}
+    <p class="dica" style="margin:0 0 10px">Mesmo modelo da planilha "Controle diário de sobra de alimentação": uma aba por mês, um bloco por lote, com as contas prontas.</p>
+    <div class="chips" id="sb-per" style="margin-bottom:12px"><button class="chip" data-sbper="mes" aria-pressed="true">Este mês</button><button class="chip" data-sbper="tudo" aria-pressed="false">Tudo</button></div>
+    <div class="row">${navigator.canShare ? `<button class="btn pri" data-act="sb-exp-share">Enviar / salvar</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="sb-exp-baixar">Baixar</button></div>
+  </section>`;
+}
+function sbAcoes(dt) {
+  const dm = `${dt.getDate()}/${pad(dt.getMonth() + 1)}`;
+  const linhas = r => `<ul class="conf-l">${LOTES_SOB.filter(lt => r.lotes[lt.k]).map(lt => { const v = r.lotes[lt.k], c = sbContas(v, v.kgcb); return `<li><span>${lt.nome}</span><b>cálculo ${v.consumo ?? '—'} · reais ${v.real ?? '—'} · sobra ${v.sobra != null ? f0(v.sobra) + ' kg' : '—'}${c.pct != null ? ` (${f1(c.pct)}%)` : ''}${v.tratado != null ? ` · tratado ${f0(v.tratado)} kg` : ''}</b></li>`; }).join('')}${r.tratador ? `<li><span>Tratador</span><b>${esc(r.tratador)}</b></li>` : ''}</ul>`;
+  if (sb.conf === 'salvar') return `<div class="card conf" id="conf"><p class="conf-t">Salvar as sobras do dia ${dm}?</p>${linhas(sbLimpo(sb.form))}<div class="row"><button class="btn lin" data-act="sb-conf-nao">Voltar</button><button class="btn pri" data-act="sb-salvar-sim">Confirmar e salvar</button></div></div>`;
+  if (sb.conf === 'alterar') return `<div class="card conf" id="conf"><p class="conf-t">As sobras do dia ${dm} já estão salvas.<br>Tem certeza que quer alterar?</p><div class="row"><button class="btn lin" data-act="sb-conf-nao">Não</button><button class="btn amb" data-act="sb-alterar-sim">Sim, alterar</button></div></div>`;
+  if (sb.conf === 'salvar-alt') return `<div class="card conf" id="conf"><p class="conf-t">Confirma a alteração do dia ${dm}? Fica assim:</p>${linhas(sbLimpo(sb.form))}<div class="row"><button class="btn lin" data-act="sb-conf-nao">Voltar</button><button class="btn pri" data-act="sb-salvar-alt-sim">Confirmar alteração</button></div></div>`;
+  if (sb.conf === 'apagar') return `<div class="card conf" id="conf"><p class="conf-t">Apagar as sobras do dia ${dm}?<br><small>Não tem como desfazer.</small></p><div class="row"><button class="btn lin" data-act="sb-conf-nao">Não</button><button class="btn perigo" data-act="sb-apagar-sim">Apagar</button></div></div>`;
+  if (sb.modo === 'salvo') return `<button class="btn lin full grande-b" data-act="sb-alterar">Alterar este dia</button>`;
+  if (sb.modo === 'editando') return `<div class="row"><button class="btn lin" data-act="sb-cancelar-alt">Cancelar alteração</button><button class="btn pri" data-act="sb-salvar-alt">Salvar alteração</button></div><p style="text-align:center;margin-top:14px"><button class="btn perigo" data-act="sb-apagar">Apagar este dia</button></p>`;
+  return `<button class="btn pri full grande-b" data-act="sb-salvar">Salvar sobras do dia</button>`;
+}
+const sbIrConf = () => setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30);
+function sbClique(b, d) { // devolve true se tratou o clique
+  if (d.sbtrat != null) {
+    const sel = String(sb.form.tratador || '').split('/').map(s => s.trim()).filter(Boolean), i = sel.indexOf(d.sbtrat);
+    i < 0 ? sel.push(d.sbtrat) : sel.splice(i, 1); sb.form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); sbRascunho(); return true;
+  }
+  if (d.sbper) { document.querySelectorAll('#sb-per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return true; }
+  switch (d.act) {
+    case 'trato-aba': gravar(K_TABA, d.aba); render(); scrollTo(0, 0); return true;
+    case 'sb-dia': { if (sobRasc[sb.dia]) toast('Esse dia ficou SEM SALVAR.'); const nd = maisDias(sb.dia, +d.d); if (nd <= hoje()) { sb.dia = nd; sb.form = null; render(); } return true; }
+    case 'sb-hoje': sb.dia = hoje(); sb.form = null; render(); return true;
+    case 'sb-outro-trat': sb.outroTrat = !sb.outroTrat; render(); if (sb.outroTrat) setTimeout(() => $('#sb-trat-outro')?.focus(), 50); return true;
+    case 'sb-add-trat': { const v = ($('#sb-trat-outro')?.value || '').trim(); if (!v) { toast('Escreva o nome.'); return true; } const sel = String(sb.form.tratador || '').split('/').map(s => s.trim()).filter(Boolean); if (!sel.includes(v)) sel.push(v); sb.form.tratador = sel.join('/'); sb.outroTrat = false; sbRascunho(); render(); return true; }
+    case 'sb-salvar': clearTimeout(tSb); if (!sbTemDados(sbLimpo(sb.form))) { toast('Preencha pelo menos um lote.'); return true; } sb.conf = 'salvar'; render(); sbIrConf(); return true;
+    case 'sb-salvar-sim': { const r = sbLimpo(sb.form); r.salvoEm = new Date().toISOString(); sobras[sb.dia] = r; delete sobRasc[sb.dia];
+      if (!gravar(K_SOB, sobras)) { toast('NÃO SALVOU: o celular está sem espaço.'); return true; }
+      gravar(K_SOBR, sobRasc); sb.form = null; render(); scrollTo(0, 0); toast('Sobras do dia salvas ✓'); return true; }
+    case 'sb-alterar': sb.conf = 'alterar'; render(); sbIrConf(); return true;
+    case 'sb-alterar-sim': sb.modo = 'editando'; sb.conf = null; render(); scrollTo(0, 0); toast('Pode alterar. No fim, toque em Salvar alteração.'); return true;
+    case 'sb-salvar-alt': clearTimeout(tSb);
+      if (JSON.stringify(sbLimpoSem(sobras[sb.dia] || {})) === JSON.stringify(sbLimpoSem(sbLimpo(sb.form)))) { delete sobRasc[sb.dia]; gravar(K_SOBR, sobRasc); sb.form = null; render(); toast('Nada foi mudado.'); return true; }
+      sb.conf = 'salvar-alt'; render(); sbIrConf(); return true;
+    case 'sb-salvar-alt-sim': { const velho = sobras[sb.dia] || {}, r = sbLimpo(sb.form), agora = new Date().toISOString();
+      r.salvoEm = velho.salvoEm || agora; r.alteradoEm = agora; r.alteracoes = [...(velho.alteracoes || []), { em: agora, antes: sbLimpoSem(velho) }].slice(-10);
+      sobras[sb.dia] = r; delete sobRasc[sb.dia]; if (!gravar(K_SOB, sobras)) { toast('NÃO SALVOU: o celular está sem espaço.'); return true; }
+      gravar(K_SOBR, sobRasc); sb.form = null; render(); scrollTo(0, 0); toast('Alteração salva ✓'); return true; }
+    case 'sb-cancelar-alt': delete sobRasc[sb.dia]; gravar(K_SOBR, sobRasc); sb.form = null; render(); scrollTo(0, 0); toast('Alteração cancelada. Ficou como estava.'); return true;
+    case 'sb-conf-nao': sb.conf = null; render(); return true;
+    case 'sb-apagar': sb.conf = 'apagar'; render(); sbIrConf(); return true;
+    case 'sb-apagar-sim': delete sobras[sb.dia]; delete sobRasc[sb.dia]; gravar(K_SOB, sobras); gravar(K_SOBR, sobRasc); sb.form = null; render(); toast('Dia apagado.'); return true;
+    case 'sb-exp-share': case 'sb-exp-baixar': sbExportar(d.act === 'sb-exp-share', b); return true;
+  }
+  return false;
+}
+function sbInput(e) { // devolve true se tratou a digitação
+  const k = e.target.dataset.sb; if (!k || !sb.form) return false;
+  if (k === 'obs') { sb.form.obs = e.target.value; sbRascunho(); return true; }
+  const [lote, campo] = k.split('.'); const lt = LOTES_SOB.find(x => x.k === lote);
+  sb.form.lotes[lote] = sb.form.lotes[lote] || {}; sb.form.lotes[lote][campo] = sbNum(e.target.value);
+  const c = $('#sb-calc-' + lote); if (c && lt) c.outerHTML = sbCalcHtml(lt);
+  sbRascunho(); return true;
+}
+async function sbExportar(compartilhar, botao) {
+  const per = document.querySelector('#sb-per .chip[aria-pressed=true]')?.dataset.sbper || 'mes';
+  const m = mesDe(hoje());
+  const sel = Object.fromEntries(Object.entries(sobras).filter(([k, r]) => (per === 'tudo' || mesDe(k) === m) && sbTemDados(r)));
+  if (!Object.keys(sel).length) { toast('Não há dias de sobras salvos nesse período.'); return; }
+  botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
+  try {
+    const { gerarSobras } = await import('./planilha.js');
+    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })));
+    const nome = `Controle de sobras GTF ${hoje()}.xlsx`, arq = new File([blob], nome, { type: blob.type });
+    if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
+      try { await navigator.share({ files: [arq], title: 'Controle de sobras GTF' }); } catch (err) { if (err && err.name !== 'AbortError') throw err; }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    }
+  } catch (err) { console.error(err); toast('Não consegui gerar a planilha.'); }
+  botao.disabled = false; botao.textContent = txt;
+}
+
+function telaTratoAbas() {
+  const aba = ler(K_TABA, 'dieta');
+  return `<div class="seg" role="tablist"><button data-act="trato-aba" data-aba="dieta" aria-pressed="${aba !== 'sobras'}">Tabela da dieta</button><button data-act="trato-aba" data-aba="sobras" aria-pressed="${aba === 'sobras'}">Sobras do dia</button></div>
+  ${aba === 'sobras' ? telaSobras() : telaTrato()}`;
+}
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   if (view === 'lancar' && !form) abrirDia(diaSel);
-  $('#main').innerHTML = view === 'lancar' ? telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTrato() : telaPlanilha();
+  $('#main').innerHTML = view === 'lancar' ? telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTratoAbas() : telaPlanilha();
   marcarEstado();
 }
 function atualizarContas() { // só os números calculados, sem redesenhar a tela (não fecha o teclado)
@@ -433,6 +648,7 @@ function atualizarContas() { // só os números calculados, sem redesenhar a tel
 
 // ---------- eventos ----------
 document.addEventListener('input', e => {
+  if (sbInput(e)) return;
   if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
     if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;
     atualizarPeriodo(); return;
@@ -461,6 +677,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button,[data-abrir]');
   if (!b) return;
   const d = b.dataset;
+  if (view === 'trato' && sbClique(b, d)) return;
   if (b.closest('nav') && d.v) { view = d.v; if (view === 'lancar') abrirDia(diaSel); render(); scrollTo(0, 0); return; }
   if (d.abrir) { abrirDia(d.abrir); view = 'lancar'; render(); scrollTo(0, 0); return; }
   if (d.step) { const v = Math.max(0, (n(form[d.step]) || 0) + +d.d); form[d.step] = v || ''; $('#f-' + d.step).value = form[d.step]; guardarRascunho(); return; }
