@@ -44,7 +44,7 @@ export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = ''
   // vacas de um lote da dieta no dia d + se veio de registro daquele dia
   function vacasLote(l, d) {
     const c = confirmados(d, l.aba);
-    if (c.length) return { v: c[c.length - 1].vacas, reg: true, conf: c.length, n: Math.max(...c.map(t => t.n || 1)) };
+    if (c.length) return { v: c[c.length - 1].vacas, reg: true, conf: c.length, n: 1 };
     const ks = mapa[l.aba];
     if (ks.length) {
       const vs = ks.map(k => ultimo(k, d));

@@ -73,7 +73,7 @@ export function calcRel(sobras, lotes, de, ate, faixa, extra = {}) {
     for (const l of extra.tab.lotes) {
       let conf = 0, esp = 0; const faltas = [];
       for (const d of diasT) {
-        const c = trs.filter(t => t.dia === d && t.aba === l.aba), n = c.length ? Math.max(...c.map(t => t.n || 1)) : l.tratos || 1;
+        const c = trs.filter(t => t.dia === d && t.aba === l.aba), n = 1; // um trato por dia
         conf += Math.min(c.length, n); esp += n;
         if (c.length < n) faltas.push({ dia: d, faltam: n - c.length });
       }

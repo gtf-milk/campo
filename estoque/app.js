@@ -392,10 +392,7 @@ try { localStorage.removeItem(K_TRATO); } catch {}
 const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
 const fmtKg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: v < 100 ? 2 : 1, maximumFractionDigits: v < 100 ? 2 : 1 });
 function loteAtual() { const tab = tabelaTrato(); return tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)]; }
-function tratosDe(l) { // nº de tratos por dia: o da planilha do nutricionista, ou o que foi escolhido aqui (1, 2 ou outro)
-  const t = ler(K_TTRATOS, {})[l.aba];
-  return t && t.n >= 1 ? { n: t.n, outro: !!t.outro } : { n: l.tratos || 1, outro: !!(t && t.outro) };
-}
+function tratosDe() { return { n: 1, outro: false }; } // um trato por dia: o trato leva o dia inteiro do lote
 function vacasDe(l) {
   const v = Math.round(+ler(K_TVACAS, {})[l.aba]);
   return v >= 1 ? Math.min(999, v) : l.vacas[Math.floor(l.vacas.length / 2)] || 1;
@@ -406,7 +403,6 @@ function telaTrato() {
   const porTrato = kg => (kg * vacas) / nT;
   const tot = l.itens.reduce((t, i) => t + i.kg, 0);
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
-  const chipT = (v, t) => `<button class="chip" data-ttr="${v}" aria-pressed="${v === 'outro' ? tr.outro : !tr.outro && nT === +v}">${t}</button>`;
   return `
   <p class="mut" style="margin:0 0 10px">Tabela: <b>${esc(tab.arquivo || 'arraçoamento')}</b>${dt ? ` · ${dt}` : ''}</p>
   <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip" data-lote="${i}" aria-pressed="${i === li}">${esc(nomeLote(x))}</button>`).join('')}</div>
@@ -416,18 +412,14 @@ function telaTrato() {
     <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos uma vaca" ${vacas <= 1 ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais uma vaca" ${vacas >= 999 ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
     <p class="dica" style="margin:8px 0 4px">De uma em uma no − e +. Atalhos da tabela:</p>
     <div class="chips">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
-    <label class="mut" style="font-weight:700;display:block;margin-top:16px">Nº de tratos por dia</label>
-    <div class="chips" style="margin-top:6px">${chipT('1', '1 trato')}${chipT('2', '2 tratos')}${chipT('outro', 'Outro')}</div>
-    ${tr.outro ? `<div class="f" style="margin-top:10px;max-width:220px"><label for="t-tratos-n">Outro: quantos tratos?</label><input class="num" id="t-tratos-n" inputmode="numeric" maxlength="1" value="${ler(K_TTRATOS, {})[l.aba]?.n || ''}" placeholder="Ex.: 3"><small class="mut" id="t-tratos-falta" style="color:var(--danger);font-weight:600" ${ler(K_TTRATOS, {})[l.aba]?.n ? 'hidden' : ''}>Escreva quantos tratos (1 a 6).</small></div>` : ''}
-    ${nT !== (l.tratos || 1) ? `<p class="dica">Na planilha do nutricionista este lote está com ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'}.</p>` : ''}
   </section>
   <section class="card">
-    <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas · ${nT} ${nT > 1 ? 'tratos' : 'trato'} por dia</b></p>
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Por trato</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
+    <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas</b></p>
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Trato do lote</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
       ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td>${nT > 1 ? `<td>${fmtKg(i.kg * vacas)}</td>` : ''}</tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td>${nT > 1 ? `<td>${fmtKg(tot * vacas)}</td>` : ''}</tr>
     </tbody></table>
-    <p class="dica">Conta igual à da planilha: kg/vaca/dia × nº de vacas ÷ nº de tratos.</p>
+    <p class="dica">Conta igual à da planilha: kg/vaca/dia × nº de vacas.</p>
   </section>
   <p class="trava">${ic('cadeado')}<span>Os quilos por vaca da dieta são travados: só mudam quando chegar planilha nova do nutricionista. Vacas e tratos você escolhe aqui.</span></p>`;
 }

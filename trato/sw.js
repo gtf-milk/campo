@@ -1,5 +1,5 @@
 // Trato GTF: guarda o app no celular para abrir sem internet.
-const VERSION = 'trato-20261212-1327';
+const VERSION = 'trato-20261212-1335';
 const ARQS = [
 "/campo/trato/",
 "/campo/trato/app.js",

@@ -66,10 +66,7 @@ let cf = { nome: '', outro: false, outroTxt: '', pin1: '', pin2: '' }; // formul
 const tabelaTrato = () => TRATO_PADRAO;
 const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
 function loteAtual() { const tab = tabelaTrato(); return tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)]; }
-function tratosDe(l) {
-  const t = ler(K_TTRATOS, {})[l.aba];
-  return t && t.n >= 1 ? { n: t.n, outro: !!t.outro } : { n: l.tratos || 1, outro: !!(t && t.outro) };
-}
+function tratosDe() { return { n: 1, outro: false }; } // um trato por dia: o trato leva o dia inteiro do lote
 function vacasDe(l) {
   const v = Math.round(+ler(K_TVACAS, {})[l.aba]);
   return v >= 1 ? Math.min(999, v) : l.vacas[Math.floor(l.vacas.length / 2)] || 1;
@@ -86,13 +83,13 @@ function confirmarHtml(l, vacas, nT, ok) {
   const feitos = tratosDoDia(hoje(), l.aba), k = feitos.length, prox = k + 1, extra = k >= nT;
   const itens = trItens(l, vacas, nT), total = itens.reduce((t, i) => t + i.kg, 0);
   let corpo = '';
-  if (trConf && trConf.tipo === 'confirmar') corpo = `<div class="conf-in" id="conf"><p class="conf-t">${extra ? `<span style="color:var(--danger)">Já confirmou ${k === 1 ? 'o trato' : `os ${k} tratos`} de hoje deste lote.</span><br>Confirmar um trato a mais?` : `Confirmar o ${ordinal(prox)} trato${nT > 1 ? ` de ${nT}` : ''} de hoje?`}</p>
+  if (trConf && trConf.tipo === 'confirmar') corpo = `<div class="conf-in" id="conf"><p class="conf-t">${extra ? `<span style="color:var(--danger)">O trato de hoje deste lote já foi confirmado.</span><br>Confirmar um trato a mais?` : 'Confirmar o trato de hoje deste lote?'}</p>
     <ul class="conf-l"><li><span>Lote</span><b>${esc(nomeLote(l))}</b></li><li><span>Vacas</span><b>${vacas}</b></li>${itens.map(i => `<li><span>${esc(i.nome)}</span><b>${fmtKg(i.kg)} kg</b></li>`).join('')}<li><span>Total do trato</span><b>${fmtKg(total)} kg</b></li></ul>
     <div class="row"><button class="btn lin" data-act="tr-nao">Voltar</button><button class="btn pri" data-act="tr-sim">Sim, confirmar</button></div></div>`;
-  else if (trConf && trConf.tipo === 'cancelar') { const t = tratosReg[trConf.id]; corpo = `<div class="conf-in" id="conf"><p class="conf-t">Cancelar o ${ordinal(t.ordem)} trato (${hhmm(t.em)}, ${t.vacas} vacas)?<br><small>Só se esse trato não foi feito. Ele sai da conta do estoque.</small></p><div class="row"><button class="btn lin" data-act="tr-nao">Não</button><button class="btn perigo" data-act="tr-cancelar-sim">Cancelar o trato</button></div></div>`; }
+  else if (trConf && trConf.tipo === 'cancelar') { const t = tratosReg[trConf.id]; corpo = `<div class="conf-in" id="conf"><p class="conf-t">Cancelar o trato das ${hhmm(t.em)} (${t.vacas} vacas)?<br><small>Só se esse trato não foi feito. Ele sai da conta do estoque.</small></p><div class="row"><button class="btn lin" data-act="tr-nao">Não</button><button class="btn perigo" data-act="tr-cancelar-sim">Cancelar o trato</button></div></div>`; }
   return `<section class="card tr-conf">${tit('cocho', 'Tratos de hoje deste lote')}
-    ${feitos.length ? `<ul class="tr-feitos">${feitos.map(t => `<li><b>✓ ${ordinal(t.ordem)} trato</b><span>${t.vacas} vacas · ${fmtKg(t.total)} kg · ${hhmm(t.em)}</span><button class="hoje-btn" data-act="tr-cancelar" data-id="${t.id}">Cancelar</button></li>`).join('')}</ul>` : `<p class="dica" style="margin:0 0 10px">Nenhum trato confirmado hoje neste lote.</p>`}
-    ${corpo || `<button class="btn ${extra ? 'lin' : 'pri'} full grande-b" data-act="tr-confirmar" ${ok ? '' : 'disabled'}>${extra ? 'Confirmar um trato a mais' : `Confirmar o ${ordinal(prox)} trato${nT > 1 ? ` de ${nT}` : ''}`}</button>
+    ${feitos.length ? `<ul class="tr-feitos">${feitos.map(t => `<li><b>✓ ${t.ordem > 1 ? 'Trato a mais' : 'Trato confirmado'}</b><span>${t.vacas} vacas · ${fmtKg(t.total)} kg · ${hhmm(t.em)}</span><button class="hoje-btn" data-act="tr-cancelar" data-id="${t.id}">Cancelar</button></li>`).join('')}</ul>` : `<p class="dica" style="margin:0 0 10px">Nenhum trato confirmado hoje neste lote.</p>`}
+    ${corpo || `<button class="btn ${extra ? 'lin' : 'pri'} full grande-b" data-act="tr-confirmar" ${ok ? '' : 'disabled'}>${extra ? 'Confirmar um trato a mais' : 'Confirmar o trato'}</button>
     <p class="dica">Confirme na hora de fazer o trato. Só o trato confirmado desconta do estoque.</p>`}
   </section>`;
 }
@@ -102,8 +99,6 @@ function telaTrato() {
   const porTrato = kg => (kg * vacas) / nT;
   const tot = l.itens.reduce((t, i) => t + i.kg, 0);
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
-  const chipT = (v, t) => `<button class="chip" data-ttr="${v}" aria-pressed="${v === 'outro' ? tr.outro : !tr.outro && nT === +v}">${t}</button>`;
-  const nOutro = ler(K_TTRATOS, {})[l.aba]?.n || '';
   return `
   <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
   <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip" data-lote="${i}" aria-pressed="${i === li}">${esc(nomeLote(x))}</button>`).join('')}</div>
@@ -113,18 +108,14 @@ function telaTrato() {
     <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos uma vaca" ${vacas <= 1 ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais uma vaca" ${vacas >= 999 ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
     <p class="dica" style="margin:8px 0 4px">De uma em uma no − e +. Atalhos:</p>
     <div class="chips">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
-    <label class="mut" style="font-weight:700;display:block;margin-top:16px">Nº de tratos por dia</label>
-    <div class="chips" style="margin-top:6px">${chipT('1', '1 trato')}${chipT('2', '2 tratos')}${chipT('outro', 'Outro')}</div>
-    ${tr.outro ? `<div class="f" style="margin-top:10px;max-width:220px"><label for="t-tratos-n">Outro: quantos tratos?</label><input class="num" id="t-tratos-n" inputmode="numeric" maxlength="1" value="${nOutro}" placeholder="Ex.: 3"><small id="t-tratos-falta" style="color:var(--danger);font-weight:600;font-size:13px" ${nOutro ? 'hidden' : ''}>Escreva quantos tratos (1 a 6).</small></div>` : ''}
-    ${nT !== (l.tratos || 1) ? `<p class="dica">Na dieta do nutricionista este lote está com ${l.tratos} ${l.tratos > 1 ? 'tratos' : 'trato'}.</p>` : ''}
   </section>
   <section class="card">
-    <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas · ${nT} ${nT > 1 ? 'tratos' : 'trato'} por dia</b></p>
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Por trato</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
+    <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas</b></p>
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Trato do lote</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
       ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td>${nT > 1 ? `<td>${fmtKg(i.kg * vacas)}</td>` : ''}</tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td>${nT > 1 ? `<td>${fmtKg(tot * vacas)}</td>` : ''}</tr>
     </tbody></table>
-    <p class="dica">A conta já está feita: kg/vaca/dia × nº de vacas ÷ nº de tratos.</p>
+    <p class="dica">A conta já está feita: kg/vaca/dia × nº de vacas.</p>
   </section>
   ${confirmarHtml(l, vacas, nT, !(tr.outro && !(ler(K_TTRATOS, {})[l.aba]?.n >= 1)))}
   ${cartaoEnvio()}
@@ -462,7 +453,7 @@ document.addEventListener('click', async e => {
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
       tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: feitos.length + 1, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
       if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
-      trConf = null; render(); toast(`${ordinal(feitos.length + 1)} trato confirmado ✓`); return;
+      trConf = null; render(); toast(feitos.length ? 'Trato a mais confirmado ✓' : 'Trato confirmado ✓'); return;
     }
     case 'tr-cancelar-sim': { const t = tratosReg[trConf.id]; t.cancelado = { em: new Date().toISOString() }; gravar(K_TRREG, tratosReg); trConf = null; render(); toast('Trato cancelado.'); return; }
   }
