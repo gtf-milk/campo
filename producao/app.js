@@ -462,7 +462,7 @@ function sbLimpo(f) {
   for (const lt of LOTES_SOB) {
     const v = (f.lotes || {})[lt.k] || {}, o = {};
     for (const [c] of SB_CAMPOS) { const x = n(v[c]); if (x != null) o[c] = x; }
-    if (Object.keys(o).length) { o.kgcb = v.kgcb ?? kgcbDe(lt); r.lotes[lt.k] = o; }
+    if (o.sobra != null || o.tratado != null) { o.kgcb = v.kgcb ?? kgcbDe(lt); r.lotes[lt.k] = o; } // só entra o lote em que a sobra foi pesada
   }
   if ((f.tratador || '').trim()) r.tratador = f.tratador.trim();
   if ((f.obs || '').trim()) r.obs = f.obs.trim();
@@ -477,7 +477,13 @@ function sbAbrir(dia) {
   else if (r) { sb.form = JSON.parse(JSON.stringify(r)); sb.modo = 'salvo'; }
   else { // dia novo: traz o nº de animais do último dia salvo
     const a = sbAnterior(dia), lotes = {};
-    if (a) for (const [k, v] of Object.entries(a.lotes || {})) lotes[k] = { real: v.real ?? '', consumo: v.consumo ?? '' };
+    if (a) for (const [k, v] of Object.entries(a.lotes || {})) lotes[k] = { consumo: v.consumo ?? '' };
+    for (const lt of LOTES_SOB) { // trato confirmado no app dos tratadores manda
+      const ls = tabelaTrato().lotes.filter(x => lt.re.test(x.aba) || lt.re.test(x.dieta || ''));
+      if (ls.length !== 1 || LOTES_SOB.some(o => o !== lt && (o.re.test(ls[0].aba) || o.re.test(ls[0].dieta || '')))) continue;
+      const c = Object.values(tratosReg).filter(t => t.dia === dia && t.aba === ls[0].aba && !t.cancelado).sort((x, y) => (x.em < y.em ? -1 : 1));
+      if (c.length) lotes[lt.k] = { ...(lotes[lt.k] || {}), consumo: c[c.length - 1].vacas };
+    }
     sb.form = { lotes, tratador: '', obs: '', _herdado: !!a }; sb.modo = 'novo';
   }
 }
@@ -497,7 +503,7 @@ function sbRascunho() {
 const sbLimpoSem = r => { const { salvoEm, alteradoEm, alteracoes, importado, ...x } = r; if (x.lotes) x.lotes = Object.fromEntries(Object.entries(x.lotes).map(([k, v]) => { const { por, ...o } = v; return [k, o]; })); return x; };
 function sbEstado() {
   const r = sobras[sb.dia];
-  if (sb.modo === 'salvo') return `<div class="aviso ok estado" id="sb-estado"><b>✓ Sobras do dia salvas</b>${r && r.salvoEm ? ` em ${quando(r.salvoEm)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<div style="margin-top:10px"><button class="btn lin" data-act="sb-alterar" style="padding:9px 14px;font-size:15px">Alterar este dia</button></div></div>`;
+  if (sb.modo === 'salvo') return `<div class="aviso ok estado" id="sb-estado"><b>✓ Sobras do dia salvas</b>${r && r.salvoEm ? ` em ${quando(r.salvoEm)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<br><small>Para mudar, toque em <b>Alterar este dia</b> lá embaixo.</small></div>`;
   if (sb.modo === 'editando') return `<div class="aviso estado alt" id="sb-estado"><b>Alterando um dia já salvo.</b><br><small>Só vale quando tocar em <b>Salvar alteração</b>.</small></div>`;
   if (sobRasc[sb.dia]) return `<div class="aviso estado alt" id="sb-estado"><b>Ainda NÃO salvo.</b><br><small>Confira e toque em <b>Salvar sobras do dia</b> lá embaixo.</small></div>`;
   return `<span id="sb-estado" hidden></span>`;
@@ -506,12 +512,9 @@ const f1 = v => v == null ? '—' : v.toLocaleString('pt-BR', { minimumFractionD
 const f0 = v => v == null ? '—' : Math.round(v).toLocaleString('pt-BR');
 function sbCalcHtml(lt) {
   const v = sb.form.lotes[lt.k] || {}, kg = v.kgcb ?? kgcbDe(lt), c = sbContas(v, kg);
-  const corE = c.erro == null ? '' : Math.abs(c.erro) > 5 ? ' ruim' : '';
-  return `<div class="sb-calc" id="sb-calc-${lt.k}">
-    <span><small>Diferença de vacas</small><b>${c.dif == null ? '—' : (c.dif > 0 ? '+' : '') + c.dif}</b></span>
-    <span><small>Teórico</small><b>${c.teo == null ? '—' : f0(c.teo) + ' kg'}</b></span>
-    <span class="${corE}"><small>Erro de carga</small><b>${c.erro == null ? '—' : (c.erro > 0 ? '+' : '') + f1(c.erro) + '%'}</b></span>
-    <span><small>Sobra${c.sobreTeo ? ' (do teórico)' : ''}</small><b>${c.pct == null ? '—' : f1(c.pct) + '%'}</b></span></div>`;
+  return `<div class="sb-calc sb-simples" id="sb-calc-${lt.k}">
+    <span><small>Trato do lote</small><b>${c.teo == null ? '—' : f0(c.teo) + ' kg'}</b></span>
+    <span><small>Sobrou</small><b>${c.pct == null ? '—' : f1(c.pct) + '%'}</b></span></div>`;
 }
 function sbResumoMes(m) {
   const ks = Object.keys(sobras).filter(k => mesDe(k) === m);
@@ -540,12 +543,11 @@ function telaSobras() {
   </div>
   ${eHoje ? '' : `<p style="text-align:center;margin:-4px 0 10px"><button class="hoje-btn" data-act="sb-hoje">Voltar para hoje</button></p>`}
   ${sbEstado()}
-  ${sb.modo === 'novo' && f._herdado ? `<div class="aviso">O nº de vacas veio do último dia salvo. Confira e anote o peso da sobra de cada lote.</div>` : ''}
+  ${sb.modo === 'novo' && f._herdado ? `<div class="aviso">As vacas vieram do trato confirmado ou do último dia. Confira e anote quanto sobrou: só entram os lotes com a sobra pesada.</div>` : ''}
   <fieldset class="ff" ${trava ? 'disabled' : ''}>
   ${LOTES_SOB.map(lt => { const kg = ((f.lotes[lt.k] || {}).kgcb) ?? kgcbDe(lt); return `<section class="card sb-lote">
     ${tit('trato', `${lt.nome} <small class="sb-kg">${kg ? fmtKg(kg) + ' kg/cab/dia' : 'sem dieta na tabela'}</small>`)}
-    <div class="grid2">${inp(lt, 'consumo', 'Vacas usadas no cálculo', 'vacas')}${inp(lt, 'real', 'Vacas reais no lote', 'vacas')}</div>
-    <div class="grid2" style="margin-top:10px">${inp(lt, 'sobra', 'Peso da sobra', 'kg')}${inp(lt, 'tratado', 'Kg tratado <i>(opcional)</i>', 'kg')}</div>
+    <div class="grid2">${inp(lt, 'consumo', 'Vacas do trato', 'vacas')}${inp(lt, 'sobra', 'Sobrou', 'kg')}</div>
     ${sbCalcHtml(lt)}
   </section>`; }).join('')}
   <section class="card">${tit('tratador', 'Tratador')}
@@ -570,7 +572,7 @@ function telaSobras() {
 }
 function sbAcoes(dt) {
   const dm = `${dt.getDate()}/${pad(dt.getMonth() + 1)}`;
-  const linhas = r => `<ul class="conf-l">${LOTES_SOB.filter(lt => r.lotes[lt.k]).map(lt => { const v = r.lotes[lt.k], c = sbContas(v, v.kgcb); return `<li><span>${lt.nome}</span><b>cálculo ${v.consumo ?? '—'} · reais ${v.real ?? '—'} · sobra ${v.sobra != null ? f0(v.sobra) + ' kg' : '—'}${c.pct != null ? ` (${f1(c.pct)}%)` : ''}${v.tratado != null ? ` · tratado ${f0(v.tratado)} kg` : ''}</b></li>`; }).join('')}${r.tratador ? `<li><span>Tratador</span><b>${esc(r.tratador)}</b></li>` : ''}</ul>`;
+  const linhas = r => `<ul class="conf-l">${LOTES_SOB.filter(lt => r.lotes[lt.k]).map(lt => { const v = r.lotes[lt.k], c = sbContas(v, v.kgcb); return `<li><span>${lt.nome}</span><b>${v.consumo ?? '—'} vacas · sobrou ${v.sobra != null ? f0(v.sobra) + ' kg' : '—'}${c.pct != null ? ` · ${f1(c.pct)}%` : ''}</b></li>`; }).join('')}${r.tratador ? `<li><span>Tratador</span><b>${esc(r.tratador)}</b></li>` : ''}</ul>`;
   if (sb.conf === 'salvar') return `<div class="card conf" id="conf"><p class="conf-t">Salvar as sobras do dia ${dm}?</p>${linhas(sbLimpo(sb.form))}<div class="row"><button class="btn lin" data-act="sb-conf-nao">Voltar</button><button class="btn pri" data-act="sb-salvar-sim">Confirmar e salvar</button></div></div>`;
   if (sb.conf === 'alterar') return `<div class="card conf" id="conf"><p class="conf-t">As sobras do dia ${dm} já estão salvas.<br>Tem certeza que quer alterar?</p><div class="row"><button class="btn lin" data-act="sb-conf-nao">Não</button><button class="btn amb" data-act="sb-alterar-sim">Sim, alterar</button></div></div>`;
   if (sb.conf === 'salvar-alt') return `<div class="card conf" id="conf"><p class="conf-t">Confirma a alteração do dia ${dm}? Fica assim:</p>${linhas(sbLimpo(sb.form))}<div class="row"><button class="btn lin" data-act="sb-conf-nao">Voltar</button><button class="btn pri" data-act="sb-salvar-alt-sim">Confirmar alteração</button></div></div>`;
@@ -789,7 +791,8 @@ function telaTratoAbas() {
 const K_EST = 'prod.estoque.v1';
 let est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
 let eq = null, estAberto = null, estApagar = null;
-const UN_NOME = { kg: 'kg', t: 'toneladas', saco: 'sacos' };
+const UN_NOME = { kg: 'kg', t: 'toneladas', saco: 'sacos', bola: 'bolas' };
+const EM_BOLA = /pre ?secado|feno/; // pré-secado vem em bolas
 const gravarEst = () => gravar(K_EST, est);
 function listaProdutos() {
   const dieta = produtosDaDieta(tabelaTrato());
@@ -798,17 +801,19 @@ function listaProdutos() {
   return [...dieta, ...extras];
 }
 const motorEst = () => motor({ tab: tabelaTrato(), sobras, lotesSob: LOTES_SOB, vacasBase: vacasDe, tratos: tratosReg, hoje: hoje() });
-const unDe = id => (est.produtos[id] && est.produtos[id].un) || { t: 'kg' };
-const fatorUn = u => u.t === 't' ? 1000 : u.t === 'saco' || u.t === 'outro' ? n(u.kg) : 1;
+const unDe = id => (est.produtos[id] && est.produtos[id].un) || { t: EM_BOLA.test(id) ? 'bola' : 'kg' };
+const porUnidade = u => u.t === 'saco' || u.t === 'bola' || u.t === 'outro';
+const fatorUn = u => u.t === 't' ? 1000 : porUnidade(u) ? n(u.kg) : 1;
 function kgTxt(kg) {
   if (kg == null) return '—';
   const a = Math.abs(kg);
   return a >= 1000 ? `${(kg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: a >= 1e5 ? 0 : 1 })} t` : `${Math.round(kg).toLocaleString('pt-BR')} kg`;
 }
 function emUn(kg, u) { // "34 sacos" quando o produto é contado em saco ou outra unidade
-  if (u.t !== 'saco' && u.t !== 'outro') return '';
+  if (!porUnidade(u)) return '';
   const f = fatorUn(u); if (!f) return '';
-  const q = kg / f; return ` · ${q.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${u.t === 'saco' ? (Math.abs(q) === 1 ? 'saco' : 'sacos') : esc(u.nome || 'un.')}`;
+  const q = kg / f, nm = u.t === 'saco' ? ['saco', 'sacos'] : u.t === 'bola' ? ['bola', 'bolas'] : [u.nome || 'un.', u.nome || 'un.'];
+  return ` · ${u.t === 'bola' ? '≈ ' + Math.round(q).toLocaleString('pt-BR') : q.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${esc(Math.abs(q) === 1 ? nm[0] : nm[1])}`;
 }
 const ddmm = s => { const d = deIso(s); return `${d.getDate()}/${pad(d.getMonth() + 1)}`; };
 function situacao() {
@@ -843,13 +848,13 @@ function agUrl(texto, data, hora, notas) { // mesmo esquema do Caderno: Android 
 // controle de unidade (kg, toneladas, sacos, Outro): chips no formulário de um produto
 function unChips(u) {
   const c = (v, t) => `<button class="chip" data-eun="${v}" aria-pressed="${u.t === v}">${t}</button>`;
-  return `<div class="chips">${c('kg', 'kg')}${c('t', 'Toneladas')}${c('saco', 'Sacos')}${c('outro', 'Outro')}</div>
-  ${u.t === 'saco' ? `<div class="f" style="margin-top:10px;max-width:220px"><label for="eq-unkg">Quantos kg tem cada saco?</label><div class="unid"><input class="num" id="eq-unkg" inputmode="decimal" value="${esc(u.kg ?? '')}" placeholder="Ex.: 25"><span>kg</span></div></div>` : ''}
+  return `<div class="chips">${c('kg', 'kg')}${c('t', 'Toneladas')}${c('saco', 'Sacos')}${c('bola', 'Bolas')}${c('outro', 'Outro')}</div>
+  ${u.t === 'saco' || u.t === 'bola' ? `<div class="f" style="margin-top:10px;max-width:240px"><label for="eq-unkg">Quantos kg tem cada ${u.t === 'bola' ? 'bola' : 'saco'}?</label><div class="unid"><input class="num" id="eq-unkg" inputmode="decimal" value="${esc(u.kg ?? '')}" placeholder="${u.t === 'bola' ? 'Ex.: 600' : 'Ex.: 25'}"><span>kg</span></div>${u.t === 'bola' ? '<small class="dica">Use o peso médio de uma bola. Fica guardado.</small>' : ''}</div>` : ''}
   ${u.t === 'outro' ? `<div class="grid2" style="margin-top:10px"><div class="f"><label for="eq-unnome">Outro: qual unidade?</label><input class="txt" id="eq-unnome" maxlength="20" value="${esc(u.nome || '')}" placeholder="Ex.: big bag"></div><div class="f"><label for="eq-unkg">Quantos kg cada uma?</label><div class="unid"><input class="num" id="eq-unkg" inputmode="decimal" value="${esc(u.kg ?? '')}"><span>kg</span></div></div></div>` : ''}`;
 }
 function unSelect(id, u) { // na contagem de todos: um seletor por linha
   const o = (v, t) => `<option value="${v}" ${u.t === v ? 'selected' : ''}>${t}</option>`;
-  return `<select class="txt est-un" data-estun="${id}">${o('kg', 'kg')}${o('t', 't')}${o('saco', 'sacos')}${o('outro', 'Outro')}</select>`;
+  return `<select class="txt est-un" data-estun="${id}">${o('kg', 'kg')}${o('t', 't')}${o('saco', 'sacos')}${o('bola', 'bolas')}${o('outro', 'Outro')}</select>`;
 }
 function dataChips(f) {
   const c = (v, t) => `<button class="chip" data-edata="${v}" aria-pressed="${f.dataOp === v}">${t}</button>`;
@@ -860,11 +865,11 @@ const eqData = f => f.dataOp === 'hoje' ? hoje() : f.dataOp === 'ontem' ? maisDi
 function eqErro(f) {
   if (f.tipo === 'novo' && !(f.nome || '').trim()) return 'Escreva o nome do produto.';
   if (f.tipo === 'todos') {
-    for (const [id, r] of Object.entries(f.linhas)) if (n(sbNum(r.q)) != null) { const u = r.un; if ((u.t === 'saco' || u.t === 'outro') && !(n(u.kg) > 0)) return `Diga quantos kg tem cada ${u.t === 'saco' ? 'saco' : 'unidade'} (${f.nomes[id]}).`; if (u.t === 'outro' && !(u.nome || '').trim()) return `Escreva qual é a outra unidade (${f.nomes[id]}).`; }
+    for (const [id, r] of Object.entries(f.linhas)) if (n(sbNum(r.q)) != null) { const u = r.un; if (porUnidade(u) && !(n(u.kg) > 0)) return `Diga quantos kg tem cada ${u.t === 'saco' ? 'saco' : u.t === 'bola' ? 'bola' : 'unidade'} (${f.nomes[id]}).`; if (u.t === 'outro' && !(u.nome || '').trim()) return `Escreva qual é a outra unidade (${f.nomes[id]}).`; }
     if (!Object.values(f.linhas).some(r => n(sbNum(r.q)) != null)) return 'Escreva quanto tem de pelo menos um produto.';
   } else {
     const q = n(sbNum(f.q)); if (q == null || q < 0 || (f.tipo === 'chegou' && q === 0)) return f.tipo === 'chegou' ? 'Escreva quanto chegou.' : 'Escreva quanto tem.';
-    if ((f.un.t === 'saco' || f.un.t === 'outro') && !(n(f.un.kg) > 0)) return `Diga quantos kg tem cada ${f.un.t === 'saco' ? 'saco' : 'unidade'}.`;
+    if (porUnidade(f.un) && !(n(f.un.kg) > 0)) return `Diga quantos kg tem cada ${f.un.t === 'saco' ? 'saco' : f.un.t === 'bola' ? 'bola' : 'unidade'}.`;
     if (f.un.t === 'outro' && !(f.un.nome || '').trim()) return 'Escreva qual é a outra unidade.';
   }
   if (!eqData(f)) return 'Escolha o dia.';
@@ -888,7 +893,7 @@ function eqHtml() {
     campos = `<p class="dica" style="margin:0 0 10px">Escreva o que tem de cada produto agora, depois do trato. Pode deixar em branco o que não contou.</p>
     <label class="mut" style="font-weight:700;display:block;margin-bottom:6px">Dia</label><div style="margin-bottom:12px">${dataChips(f)}</div>
     <div class="est-todos">${P.map(p => { const r = f.linhas[p.id]; return `<div class="est-linha"><label for="eqt-${p.id.replace(/ /g, '_')}">${esc(p.nome)}</label><input class="num" id="eqt-${p.id.replace(/ /g, '_')}" data-eqt="${esc(p.id)}" inputmode="decimal" autocomplete="off" value="${esc(r.q)}">${unSelect(p.id, r.un)}
-      ${r.un.t === 'saco' || r.un.t === 'outro' ? `<div class="est-un-extra">${r.un.t === 'outro' ? `<input class="txt" data-eqtn="${esc(p.id)}" maxlength="20" placeholder="Qual unidade?" value="${esc(r.un.nome || '')}">` : ''}<div class="unid"><input class="num" data-eqtk="${esc(p.id)}" inputmode="decimal" placeholder="kg cada" value="${esc(r.un.kg ?? '')}"><span>kg</span></div></div>` : ''}</div>`; }).join('')}</div>`;
+      ${porUnidade(r.un) ? `<div class="est-un-extra">${r.un.t === 'outro' ? `<input class="txt" data-eqtn="${esc(p.id)}" maxlength="20" placeholder="Qual unidade?" value="${esc(r.un.nome || '')}">` : ''}<div class="unid"><input class="num" data-eqtk="${esc(p.id)}" inputmode="decimal" placeholder="${r.un.t === 'bola' ? 'kg por bola' : 'kg cada'}" value="${esc(r.un.kg ?? '')}"><span>kg</span></div></div>` : ''}</div>`; }).join('')}</div>`;
   } else {
     campos = `${f.tipo === 'novo' ? `<div class="f"><label for="eq-nome">Nome do produto</label><input class="txt" id="eq-nome" maxlength="40" value="${esc(f.nome || '')}" placeholder="Ex.: Sal mineral das secas"></div>
       <div class="f" style="margin-top:12px"><label>Quanto gasta por dia?</label><div class="chips"><button class="chip" data-ecns="1" aria-pressed="${!!f.temCons}">Sei quanto gasta</button><button class="chip" data-ecns="0" aria-pressed="${!f.temCons}">Não sei</button></div>
@@ -904,7 +909,17 @@ function eqHtml() {
 }
 // desenho do silo: o nível desce conforme o trato consome (100% = depois da última chegada ou contagem)
 const TRINCHEIRA = /silagem|pre ?secado|palha/;
+function bolasSvg(p, sd, estado) { // produto em bolas: pilha de bolas que vai diminuindo
+  const nv = sd ? sd.nivel : 0, tot = 6, vis = sd && sd.kg > 0 ? Math.max(1, Math.ceil(nv * tot)) : 0;
+  const cor = { acabou: '#F2A7A0', pedir: '#F2A7A0', atencao: '#F0CF85', ok: '#B9D8A0', parado: '#D5D9D2', sem: '#E4E0D4' }[estado];
+  const pos = [[30, 96], [60, 96], [90, 96], [45, 68], [75, 68], [60, 40]];
+  const u = unDe(p.id), q = sd && n(u.kg) > 0 ? Math.round(Math.max(0, sd.kg) / n(u.kg)) : null;
+  return `<svg viewBox="0 0 120 130" class="silo" aria-hidden="true"><path d="M8 116h104" class="silo-chao"/>
+    ${pos.map(([x, y], i) => i < vis ? `<g><circle cx="${x}" cy="${y}" r="15" fill="${cor}" stroke="#6F7F66" stroke-width="1.6"/><circle cx="${x}" cy="${y}" r="9" fill="none" stroke="#6F7F66" stroke-width="1" opacity=".6"/><circle cx="${x}" cy="${y}" r="3.5" fill="#6F7F66" opacity=".7"/></g>` : `<circle cx="${x}" cy="${y}" r="15" fill="none" stroke="#C8C1AE" stroke-width="1.4" stroke-dasharray="3 3"/>`).join('')}
+    <text x="60" y="20" class="silo-pct">${sd ? (q != null ? q + (q === 1 ? ' bola' : ' bolas') : Math.round(nv * 100) + '%') : '—'}</text></svg>`;
+}
 function siloSvg(p, sd, estado) {
+  if (unDe(p.id).t === 'bola') return bolasSvg(p, sd, estado);
   const nv = sd ? sd.nivel : 0, cor = { acabou: '#C62828', pedir: '#C62828', atencao: '#D99A1E', ok: '#3E8E5A', parado: '#8C9A8F', sem: '#C9C2B0' }[estado];
   const pct = sd ? Math.round(nv * 100) + '%' : '—', uid = 's' + p.id.replace(/[^a-z0-9]/g, '');
   if (TRINCHEIRA.test(p.id)) { // silo trincheira (silagem, pré-secado): monte entre duas paredes
@@ -999,7 +1014,7 @@ function estClique(b, d) {
   if (d.vIr) { view = d.vIr; render(); scrollTo(0, 0); return true; }
   if (view !== 'estoque') return false;
   if (d.estab != null) { estAberto = estAberto === d.estab ? null : d.estab; estApagar = null; render(); if (estAberto) setTimeout(() => $('#est-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); return true; }
-  if (d.eun) { eq.un = { ...eq.un, t: d.eun }; render(); if (d.eun === 'saco' || d.eun === 'outro') setTimeout(() => $(d.eun === 'outro' ? '#eq-unnome' : '#eq-unkg')?.focus(), 40); return true; }
+  if (d.eun) { eq.un = { ...eq.un, t: d.eun }; render(); if (porUnidade({ t: d.eun })) setTimeout(() => $(d.eun === 'outro' ? '#eq-unnome' : '#eq-unkg')?.focus(), 40); return true; }
   if (d.edata) { eq.dataOp = d.edata; render(); if (d.edata === 'outro') setTimeout(() => $('#eq-data')?.focus(), 40); return true; }
   if (d.ecns != null) { eq.temCons = d.ecns === '1'; render(); return true; }
   if (d.eav) {

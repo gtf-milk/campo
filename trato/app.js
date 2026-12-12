@@ -140,7 +140,7 @@ function vacasDoTrato(lt) {
   const v = Math.round(+ler(K_TVACAS, {})[ls[0].aba]);
   return v >= 1 ? v : null;
 }
-const taraAtual = () => { const t = n(ler(K_TARA, '')); return t != null && t > 0 ? t : 0; };
+const taraAtual = () => 0; // sem tara: o tratador anota só as vacas e quanto sobrou
 const r1 = v => Math.round(v * 10) / 10;
 const fk = v => v == null ? '—' : Number.isInteger(v) ? v.toLocaleString('pt-BR') : f1(v);
 // sobra líquida do formulário (o que foi pesado menos a tara)
@@ -216,7 +216,7 @@ function sbEstado() {
   const r = sobras[sb.dia];
   if (sb.modo === 'salvo') {
     const env = enviados[sb.dia] && !pendentes().includes(sb.dia);
-    return `<div class="aviso ok estado" id="sb-estado"><b>✓ Sobras do dia salvas</b>${r && r.salvoEm ? ` em ${quando(r.salvoEm)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<br><small>${env ? `Enviado ao Ivonei em ${quando(enviados[sb.dia])}` : '<b>Ainda não enviado ao Ivonei</b>'}</small></div>`;
+    return `<div class="aviso ok estado" id="sb-estado"><b>✓ Sobras do dia salvas</b>${r && r.salvoEm ? ` em ${quando(r.salvoEm)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<br><small>${env ? `Enviado ao Ivonei em ${quando(enviados[sb.dia])}` : '<b>Ainda não enviado ao Ivonei</b>'}</small><br><small>Para mudar, toque em <b>Alterar este dia</b> lá embaixo.</small></div>`;
   }
   if (sb.modo === 'editando') return `<div class="aviso estado alt" id="sb-estado"><b>Alterando um dia já salvo.</b><br><small>Só vale quando tocar em <b>Salvar alteração</b>.</small></div>`;
   if (sobRasc[sb.dia]) return `<div class="aviso estado alt" id="sb-estado"><b>Ainda NÃO salvo.</b><br><small>Confira e toque em <b>Salvar sobras do dia</b> lá embaixo.</small></div>`;
@@ -244,7 +244,7 @@ function telaSobras() {
   ${sbEstado()}
   ${sb.modo === 'novo' && f._herdado ? `<div class="aviso">As vacas já vieram do Trato. Confira e pese o que sobrou nos lotes que você tratou: só esses lotes entram.</div>` : ''}
   <fieldset class="ff" ${trava ? 'disabled' : ''}>
-  <div class="tara-l"><label for="sb-tara">Pesa dentro do balde? Peso do balde:</label><div class="unid"><input class="num" id="sb-tara" data-sb="tara" inputmode="decimal" autocomplete="off" value="${esc(f.tara ? String(f.tara).replace('.', ',') : '')}" placeholder="0"><span>kg</span></div></div>
+
   ${LOTES_SOB.map(lt => { const kg = ((f.lotes[lt.k] || {}).kgcb) ?? kgcbDe(lt); return `<section class="card sb-lote">
     ${tit('cocho', `${lt.nome} <small class="sb-kg">${kg ? fmtKg(kg) + ' kg/cab/dia' : 'sem dieta'}</small>`)}
     <div class="grid2">${inp(lt, 'consumo', 'Vacas do trato', 'vacas')}${inp(lt, 'sobra', (n(f.tara) || 0) > 0 ? 'Sobrou (com o balde)' : 'Sobrou', 'kg')}</div>
