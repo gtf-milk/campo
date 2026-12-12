@@ -44,8 +44,8 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.open('gtf-mapa-dx-2').then(async c => { const hit = await c.match(req, { ignoreSearch: true }); if (hit) return hit; const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; }));
     return;
   }
-  // página da agenda, arquivos de aviso, gerador de lembretes e o app Produção (que tem o seu próprio cache) não passam por aqui
-  if (/\/(agenda\.html|avisos\/|ev\/|producao\/)/.test(url.pathname)) return;
+  // página da agenda, arquivos de aviso, gerador de lembretes e os apps Produção e Trato (que têm o seu próprio cache) não passam por aqui
+  if (/\/(agenda\.html|avisos\/|ev\/|producao\/|trato\/)/.test(url.pathname)) return;
   const key = req.mode === 'navigate' ? KEY[new URL('./index.html', self.location).pathname] : KEY[url.pathname];
   if (!key) return;
   e.respondWith(caches.open(VERSION).then(c => c.match(key)).then(hit => hit || fetch(req)).catch(() => fetch(req)));

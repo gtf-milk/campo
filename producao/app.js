@@ -481,7 +481,7 @@ function sbRascunho() {
     const e = $('#sb-estado'); if (e) e.outerHTML = sbEstado();
   }, 300);
 }
-const sbLimpoSem = r => { const { salvoEm, alteradoEm, alteracoes, ...x } = r; return x; };
+const sbLimpoSem = r => { const { salvoEm, alteradoEm, alteracoes, importado, ...x } = r; if (x.lotes) x.lotes = Object.fromEntries(Object.entries(x.lotes).map(([k, v]) => { const { por, ...o } = v; return [k, o]; })); return x; };
 function sbEstado() {
   const r = sobras[sb.dia];
   if (sb.modo === 'salvo') return `<div class="aviso ok estado" id="sb-estado"><b>✓ Sobras do dia salvas</b>${r && r.salvoEm ? ` em ${quando(r.salvoEm)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<div style="margin-top:10px"><button class="btn lin" data-act="sb-alterar" style="padding:9px 14px;font-size:15px">Alterar este dia</button></div></div>`;
@@ -519,6 +519,7 @@ function telaSobras() {
   const inp = (lt, c, lbl, un) => `<div class="f"><label for="sb-${lt.k}-${c}">${lbl}</label><div class="unid"><input class="num" id="sb-${lt.k}-${c}" data-sb="${lt.k}.${c}" inputmode="decimal" autocomplete="off" value="${esc(((f.lotes[lt.k] || {})[c]) ?? '')}"><span>${un}</span></div></div>`;
   const m = mesDe(sb.dia), res = sbResumoMes(m), temMes = res.some(x => x.nd);
   return `
+  ${sbImpHtml()}
   <div class="dia-nav">
     <button class="ic-btn" data-act="sb-dia" data-d="-1" aria-label="Dia anterior">‹</button>
     <b><small>${SEMANA_L[dt.getDay()]}${eHoje ? ' · hoje' : ''}</small>${dt.getDate()} de ${MESES[dt.getMonth()]}</b>
@@ -596,6 +597,8 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'sb-apagar': sb.conf = 'apagar'; render(); sbIrConf(); return true;
     case 'sb-apagar-sim': delete sobras[sb.dia]; delete sobRasc[sb.dia]; gravar(K_SOB, sobras); gravar(K_SOBR, sobRasc); sb.form = null; render(); toast('Dia apagado.'); return true;
     case 'sb-exp-share': case 'sb-exp-baixar': sbExportar(d.act === 'sb-exp-share', b); return true;
+    case 'sb-imp-nao': sbImp = null; render(); return true;
+    case 'sb-imp-sim': sbImportar(); return true;
   }
   return false;
 }
@@ -614,7 +617,7 @@ async function sbExportar(compartilhar, botao) {
   if (!Object.keys(sel).length) { toast('Não há dias de sobras salvos nesse período.'); return; }
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
   try {
-    const { gerarSobras } = await import('./planilha.js');
+    const { gerarSobras } = await import('./sobras-xlsx.js');
     const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })));
     const nome = `Controle de sobras GTF ${hoje()}.xlsx`, arq = new File([blob], nome, { type: blob.type });
     if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
@@ -625,6 +628,59 @@ async function sbExportar(compartilhar, botao) {
     }
   } catch (err) { console.error(err); toast('Não consegui gerar a planilha.'); }
   botao.disabled = false; botao.textContent = txt;
+}
+
+// ---------- importar as sobras que os tratadores mandam (app Trato → WhatsApp → aqui) ----------
+let sbImp = null; // { tratador, dias, plano: [{ dia, novos: [], trocas: [], iguais: [] }] }
+const nomeLt = k => (LOTES_SOB.find(x => x.k === k) || { nome: k }).nome;
+const mesmoLote = (a, b) => ['real', 'consumo', 'tratado', 'sobra'].every(c => (a[c] ?? null) === (b[c] ?? null));
+function sbPlano(dias) {
+  return Object.keys(dias).sort().map(dia => {
+    const cur = sobras[dia], p = { dia, novos: [], trocas: [], iguais: [], rasc: !!sobRasc[dia] };
+    for (const [k, v] of Object.entries(dias[dia].lotes || {})) {
+      if (v.sobra == null && v.tratado == null) continue; // lote sem pesagem não entra
+      const c = cur && cur.lotes && cur.lotes[k];
+      (!c ? p.novos : mesmoLote(c, v) ? p.iguais : p.trocas).push(k);
+    }
+    return p;
+  }).filter(p => p.novos.length || p.trocas.length || p.iguais.length);
+}
+function sbImpHtml() {
+  if (!sbImp) return `<div class="row" style="margin-bottom:12px"><label class="btn lin full imp-trat" for="sb-imp">${ic('importar')}Importar sobras de um tratador</label><input type="file" id="sb-imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>`;
+  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length);
+  const dd = s => { const d = deIso(s); return `${d.getDate()}/${pad(d.getMonth() + 1)}`; };
+  return `<div class="card conf" id="conf"><p class="conf-t">Sobras enviadas por ${esc(sbImp.tratador || 'tratador')}</p>
+    ${mudam.length ? `<ul class="conf-l">${mudam.map(x => `<li><span>${dd(x.dia)}</span><b>${x.novos.length ? `entra ${x.novos.map(nomeLt).join(', ')}` : ''}${x.novos.length && x.trocas.length ? ' · ' : ''}${x.trocas.length ? `<s>troca</s> ${x.trocas.map(nomeLt).join(', ')}` : ''}${x.rasc ? '<br><small style="color:var(--warn)">você tem alteração não salva neste dia</small>' : ''}</b></li>`).join('')}</ul>
+      ${p.some(x => x.trocas.length) ? `<p class="dica" style="margin:-6px 0 12px">"Troca" = você já tinha esse lote nesse dia com outros números. Fica o do tratador (o seu vai para o histórico).</p>` : ''}
+      <div class="row"><button class="btn lin" data-act="sb-imp-nao">Cancelar</button><button class="btn pri" data-act="sb-imp-sim">Confirmar e juntar</button></div>`
+    : `<p class="dica" style="margin:0 0 12px">Nada novo: tudo o que veio já está igual no seu app.</p><button class="btn lin full" data-act="sb-imp-nao">Fechar</button>`}</div>`;
+}
+function sbImportar() {
+  const agora = new Date().toISOString(), t = sbImp.tratador || 'tratador';
+  let nd = 0;
+  for (const x of sbImp.plano) {
+    if (!x.novos.length && !x.trocas.length) continue;
+    const vem = sbImp.dias[x.dia], velho = sobras[x.dia], r = velho ? JSON.parse(JSON.stringify(velho)) : { lotes: {} };
+    for (const k of [...x.novos, ...x.trocas]) r.lotes[k] = { ...vem.lotes[k], por: t };
+    const nomes = new Set(String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean)); nomes.add(t); r.tratador = [...nomes].join('/');
+    if (vem.obs && !String(r.obs || '').includes(vem.obs)) r.obs = r.obs ? `${r.obs} · ${t}: ${vem.obs}` : `${t}: ${vem.obs}`;
+    r.importado = [...(r.importado || []), { de: t, em: agora }].slice(-10);
+    if (velho) { r.alteradoEm = agora; r.alteracoes = [...(velho.alteracoes || []), { em: agora, antes: sbLimpoSem(velho), origem: `importado de ${t}` }].slice(-10); }
+    else r.salvoEm = agora;
+    sobras[x.dia] = r; nd++;
+  }
+  if (!gravar(K_SOB, sobras)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+  sbImp = null; sb.form = null; render(); scrollTo(0, 0);
+  toast(`Sobras de ${t} juntadas: ${nd === 1 ? '1 dia' : nd + ' dias'} ✓`);
+}
+async function sbLerArquivo(arq) {
+  toast('Lendo a planilha do tratador…');
+  try {
+    const { lerSobras } = await import('./sobras-xlsx.js');
+    const r = await lerSobras(arq);
+    if (!Object.keys(r.dias).length) { toast('Essa planilha não tem dias de sobras.'); return; }
+    sbImp = { ...r, plano: sbPlano(r.dias) }; render(); sbIrConf();
+  } catch (err) { console.error(err); toast(err && err.message === 'nao-e-sobras' ? 'Essa não é uma planilha de sobras do app Trato.' : 'Não consegui ler essa planilha.'); }
 }
 
 function telaTratoAbas() {
@@ -759,6 +815,7 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'sb-imp') { const a = e.target.files && e.target.files[0]; e.target.value = ''; if (a) sbLerArquivo(a); return; }
   if (e.target.id === 't-tratos-n') { render(); return; }
   if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
     if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;
