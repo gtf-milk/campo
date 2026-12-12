@@ -1,5 +1,5 @@
 // Produção diária: guarda o app no celular para abrir sem internet.
-const VERSION = 'prod-20261212-1212';
+const VERSION = 'prod-20261212-1227';
 const ARQS = [
 "/campo/producao/",
 "/campo/producao/app.js",
@@ -13,12 +13,14 @@ const ARQS = [
 "/campo/producao/icons/icon-maskable-512.png",
 "/campo/producao/index.html",
 "/campo/producao/manifest.webmanifest",
+"/campo/producao/nuvem.js",
 "/campo/producao/planilha.js",
 "/campo/producao/relatorio-sobras.js",
 "/campo/producao/semente.js",
 "/campo/producao/sobras-xlsx.js",
 "/campo/producao/trato-padrao.js",
 "/campo/producao/vendor/exceljs.min.js",
+"/campo/producao/vendor/firebase.js",
 "/campo/producao/vendor/jspdf.umd.min.js",
 "/campo/producao/vendor/xlsx.full.min.js"
 ];

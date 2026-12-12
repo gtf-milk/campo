@@ -1,9 +1,11 @@
-// Produção diária — controle pessoal do Ivonei (GTF Milk). Os dados ficam só neste celular (localStorage).
+// Produção diária — GTF Milk. Sem login, os dados ficam só neste celular (localStorage).
+// Com o login do GTF Milk, produção, sobras e estoque vão para o banco da fazenda (nuvem.js) e ficam iguais para os líderes com acesso.
 // A planilha do Excel (aba Planilha) tem as mesmas colunas da planilha do Paulo e serve de cópia de segurança.
 import { SEMENTE } from './semente.js';
 import { TRATO_PADRAO } from './trato-padrao.js';
 import { calcRel, dm as dmR } from './relatorio-sobras.js';
 import { produtosDaDieta, motor, saldo, previsao, normNome } from './estoque.js';
+import { nuvem, nuvemIniciar, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -16,7 +18,7 @@ const NUMS = ['vacas', 'descarte', 'paridas', 'secadas', 'ord1', 'ord2', 'ord3',
 
 // ---------- armazenamento ----------
 const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
-const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { return false; } if (CHAVES.includes(k)) nuvemEnviar(k, v); return true; };
 let dias = ler(K_DIAS, {});
 const salvarTudo = () => gravar(K_DIAS, dias);
 // rascunho: o que foi digitado e ainda NÃO foi salvo (fica no celular para não perder, mas não conta em nada)
@@ -149,6 +151,7 @@ const ICO = {
   importar: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>',
   trato: '<path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/>',
   cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  nuvem: '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1 .5 7.97V18Z"/>',
   estoque: '<path d="M3 21V9.5L12 4l9 5.5V21"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/>',
 };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
@@ -1020,10 +1023,84 @@ function estChange(e) {
   return false;
 }
 
+// ---------- conta do GTF Milk e banco da fazenda ----------
+let ct = { email: '', msg: '', regraAberta: false };
+const ESTADO_TXT = { desligado: 'Entrar', entrando: 'Entrando', lendo: 'Conectando', ok: 'Banco', 'sem-permissao': 'Sem acesso', erro: 'Sem sinal', saiu: 'Entrar' };
+function marcarNuvem() {
+  const b = $('#conta-b'); if (!b) return;
+  b.dataset.st = nuvem.estado; b.querySelector('span').textContent = ESTADO_TXT[nuvem.estado] || '';
+  const sub = $('#sub-hd'); if (sub) sub.textContent = nuvem.estado === 'ok' ? 'GTF Milk · banco da fazenda' : 'GTF Milk · controle do Ivonei';
+}
+const ERRO_LOGIN = { 'auth/invalid-credential': 'E-mail ou senha errados.', 'auth/wrong-password': 'E-mail ou senha errados.', 'auth/user-not-found': 'Esse e-mail não tem conta no GTF Milk.', 'auth/invalid-email': 'E-mail inválido.', 'auth/too-many-requests': 'Muitas tentativas. Espere uns minutos.', 'auth/network-request-failed': 'Sem internet agora. Tente com sinal.', 'auth/user-disabled': 'Essa conta está desativada.' };
+function telaConta() {
+  const e = nuvem.estado, adm = nuvem.email === ADMIN;
+  const regra = `<details class="regra" ${ct.regraAberta ? 'open' : ''}><summary>Ver o bloco da regra</summary><pre id="regra-txt">${esc(REGRA)}</pre><button class="btn lin full" data-act="regra-copiar">Copiar o bloco</button></details>`;
+  if (e === 'desligado' || e === 'saiu' || e === 'entrando') return `
+  <section class="card">${tit('nuvem', 'Entrar com a conta do GTF Milk')}
+    <p class="dica" style="margin:0 0 12px">Com o login, a produção, as sobras, o estoque e os relatórios ficam no <b>banco da fazenda</b>: iguais para você, a Ana, o Fahdo e quem tiver acesso no GTF Milk. Sem login, ficam só neste celular.</p>
+    <div class="f"><label for="ct-email">E-mail</label><input class="txt" id="ct-email" type="email" inputmode="email" autocapitalize="none" autocomplete="email" value="${esc(ct.email)}"></div>
+    <div class="f" style="margin-top:10px"><label for="ct-senha">Senha do GTF Milk</label><input class="txt" id="ct-senha" type="password" autocomplete="current-password"></div>
+    ${ct.msg ? `<p class="dica" style="color:var(--danger);font-weight:700">${esc(ct.msg)}</p>` : ''}
+    <button class="btn pri full grande-b" style="margin-top:12px" data-act="ct-entrar" ${e === 'entrando' ? 'disabled' : ''}>${e === 'entrando' ? 'Entrando…' : 'Entrar'}</button>
+    <p style="text-align:center;margin:10px 0 0"><button class="hoje-btn" data-act="ct-esqueci">Esqueci a senha</button></p>
+    <p class="dica">Os dados que já estão neste celular sobem junto na primeira vez.</p>
+  </section>`;
+  const cab = `<section class="card">${tit('nuvem', 'Conta do GTF Milk')}<p style="margin:0 0 6px"><b>${esc(nuvem.email)}</b></p>`;
+  if (e === 'ok') return cab + `<div class="aviso ok" style="margin:0"><b>✓ Ligado ao banco da fazenda</b><br><small>Produção, sobras e estoque iguais para todos os líderes com acesso. Sem sinal, o app guarda no celular e manda depois.${nuvem.ultimo ? ` Última atualização ${quando(nuvem.ultimo)}.` : ''}</small></div>
+    <button class="btn lin full" style="margin-top:12px" data-act="ct-sair">Sair da conta</button></section>
+    ${adm ? `<section class="card">${tit('rebanho', 'Quem vê')}<p class="dica" style="margin:0">Para a Ana, o Fahdo ou outro líder: no GTF Milk, Admin → Equipe → marque <b>Pode ver produção e estoque</b>. Eles entram neste app com o mesmo e-mail e senha do GTF Milk.</p></section>` : ''}`;
+  if (e === 'lendo') return cab + `<p class="dica">Conectando ao banco da fazenda…</p></section>`;
+  if (e === 'sem-permissao') return cab + (adm ? `<div class="aviso est-al" style="margin:0"><b>O banco ainda não aceita estes dados.</b><br><small>Falta publicar a regra no Firebase (uma vez só). Enquanto isso, tudo fica neste celular e sobe sozinho quando a regra estiver publicada.</small></div>
+    <ol class="passos"><li>No computador, abra <b>console.firebase.google.com</b> → projeto <b>gtf-milk-campo</b> → Firestore Database → <b>Regras</b>.</li><li>Cole o bloco abaixo <b>antes das duas últimas linhas</b> que têm só <code>}</code>.</li><li>Toque em <b>Publicar</b> e depois em <b>Tentar de novo</b> aqui.</li></ol>${regra}`
+    : `<div class="aviso est-al" style="margin:0"><b>Seu usuário ainda não tem acesso.</b><br><small>Peça ao Ivonei para marcar <b>Pode ver produção e estoque</b> para você no GTF Milk (Admin → Equipe).</small></div>`) +
+    `<div class="row" style="margin-top:12px"><button class="btn pri" data-act="ct-tentar">Tentar de novo</button><button class="btn lin" data-act="ct-sair">Sair</button></div></section>`;
+  return cab + `<div class="aviso" style="margin:0"><b>Sem conexão com o banco agora.</b><br><small>Os dados ficam neste celular e sobem quando voltar o sinal.</small></div><div class="row" style="margin-top:12px"><button class="btn pri" data-act="ct-tentar">Tentar de novo</button><button class="btn lin" data-act="ct-sair">Sair</button></div></section>`;
+}
+async function contaClique(b, d) {
+  switch (d.act) {
+    case 'conta': view = 'conta'; ct.msg = ''; render(); scrollTo(0, 0); return true;
+    case 'ct-entrar': {
+      const em = ($('#ct-email')?.value || '').trim(), se = $('#ct-senha')?.value || '';
+      ct.email = em; if (!em || !se) { ct.msg = 'Escreva o e-mail e a senha.'; render(); return true; }
+      ct.msg = ''; try { await entrar(em, se); } catch (e) { ct.msg = ERRO_LOGIN[e && e.code] || 'Não consegui entrar. Confira e tente de novo.'; } render(); return true;
+    }
+    case 'ct-esqueci': {
+      const em = ($('#ct-email')?.value || '').trim(); ct.email = em;
+      if (!em) { ct.msg = 'Escreva o seu e-mail primeiro.'; render(); return true; }
+      try { await esqueci(em); toast('Mandamos um link para trocar a senha. Veja o e-mail.'); ct.msg = ''; } catch (e) { ct.msg = ERRO_LOGIN[e && e.code] || 'Não consegui mandar o e-mail.'; render(); }
+      return true;
+    }
+    case 'ct-sair': await sair(); render(); toast('Saiu da conta. Os dados continuam neste celular.'); return true;
+    case 'ct-tentar': nuvemTentarDeNovo(); render(); return true;
+    case 'regra-copiar': {
+      ct.regraAberta = true;
+      try { await navigator.clipboard.writeText(REGRA); toast('Bloco copiado ✓'); }
+      catch { const r = document.createRange(), el = $('#regra-txt'); if (el) { r.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } toast('Selecionei o bloco: toque em Copiar.'); }
+      return true;
+    }
+  }
+  return false;
+}
+// quando outro líder muda algo no banco: recarrega e redesenha (sem atrapalhar quem está digitando)
+let redesenhar = false;
+function recarregar() {
+  dias = ler(K_DIAS, {}); sobras = ler(K_SOB, {}); est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
+  if (view === 'lancar' && modo === 'salvo') form = null;
+  if (view === 'trato' && sb.form && sb.modo === 'salvo') sb.form = null;
+  renderSeguro();
+}
+function renderSeguro() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#main') && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) { redesenhar = true; return; }
+  render(); redesenhar = false;
+}
+document.addEventListener('focusout', () => setTimeout(() => { if (redesenhar) renderSeguro(); }, 50));
+
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   if (view === 'lancar' && !form) abrirDia(diaSel);
-  $('#main').innerHTML = view === 'lancar' ? bannerEstoque() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTratoAbas() : view === 'estoque' ? telaEstoque() : telaPlanilha();
+  $('#main').innerHTML = view === 'lancar' ? bannerEstoque() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTratoAbas() : view === 'estoque' ? telaEstoque() : view === 'conta' ? telaConta() : telaPlanilha();
+  marcarNuvem();
   marcarEstado();
 }
 function atualizarContas() { // só os números calculados, sem redesenhar a tela (não fecha o teclado)
@@ -1059,7 +1136,7 @@ document.addEventListener('input', e => {
   form[k] = v;
   atualizarContas(); guardarRascunho();
 });
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const pt = e.target.closest('[data-ponto]');
   if (pt) { pontoSel = pontoSel === pt.dataset.ponto ? null : pt.dataset.ponto; render(); return; }
   const b = e.target.closest('button,[data-abrir]');
@@ -1068,6 +1145,7 @@ document.addEventListener('click', e => {
   if (view === 'trato' && sbClique(b, d)) return;
   if (b.closest('nav') && d.v) { view = d.v; if (view === 'lancar') abrirDia(diaSel); if (view === 'estoque') eq = null; render(); scrollTo(0, 0); return; }
   if (estClique(b, d)) return;
+  if (await contaClique(b, d)) return;
   if (d.abrir) { abrirDia(d.abrir); view = 'lancar'; render(); scrollTo(0, 0); return; }
   if (d.step) { const v = Math.max(0, (n(form[d.step]) || 0) + +d.d); form[d.step] = v || ''; $('#f-' + d.step).value = form[d.step]; guardarRascunho(); return; }
   if (d.trat) {
@@ -1197,8 +1275,9 @@ async function exportar(compartilhar, botao) {
 }
 
 // ---------- início ----------
-if (!Object.keys(dias).length && !ler(K_SEM, false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
+if (!Object.keys(dias).length && !ler(K_SEM, false) && !ler('prod.nuvem.on', false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
 render();
+nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta') renderSeguro(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 document.addEventListener('visibilitychange', () => { // virou o dia com o app aberto
   if (document.visibilityState === 'visible' && view === 'lancar' && !dias[diaSel] && diaSel !== hoje() && form && form._herdado) { abrirDia(hoje()); render(); }

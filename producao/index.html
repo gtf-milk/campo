@@ -175,6 +175,14 @@ input.data::-webkit-date-and-time-value{text-align:left}
 .sb-calc .ruim b{color:var(--alert)}
 .f label i{font-style:normal;font-weight:500;opacity:.75}
 .imp-trat{cursor:pointer}
+.conta-b{flex:none;display:flex;align-items:center;gap:6px;border:0;border-radius:999px;background:rgba(255,255,255,.12);color:#F8EBCB;font-weight:800;font-size:12px;padding:7px 10px;cursor:pointer;max-width:132px}
+.conta-b svg{flex:none;width:18px;height:18px}.conta-b span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conta-b::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#B9B19C}
+.conta-b[data-st=ok]::before{background:#7FD08F}.conta-b[data-st=sem-permissao]::before,.conta-b[data-st=erro]::before{background:#FF8A7A}.conta-b[data-st=lendo]::before,.conta-b[data-st=entrando]::before{background:var(--hay)}
+@media (max-width:380px){.conta-b span{display:none}}
+.regra{margin-top:12px}.regra summary{font-weight:800;cursor:pointer;color:var(--brand)}
+.regra pre{white-space:pre-wrap;word-break:break-all;font-size:11.5px;background:var(--surface-2);border-radius:10px;padding:10px;margin:8px 0}
+.passos{margin:12px 0 0;padding-left:20px;font-size:14px;display:grid;gap:6px}
 .est-banner{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border:1.5px solid #E9B4AE;background:#FFF3F1;color:#7A1414;border-radius:var(--r);padding:12px 14px;margin-bottom:12px;cursor:pointer}
 .est-banner svg{flex:none;width:28px;height:28px;color:#C62828}
 .est-banner b{display:block;font-family:var(--fd);font-weight:800;font-size:17px}
@@ -238,7 +246,7 @@ input.data::-webkit-date-and-time-value{text-align:left}
 </style>
 </head>
 <body>
-<header><div class="hd"><img class="logo" src="icons/icon-192.png" alt="" width="42" height="42"><div class="tt"><h1>Produção diária</h1><small>GTF Milk · controle do Ivonei</small></div><span class="salvo" id="salvo"></span></div></header>
+<header><div class="hd"><img class="logo" src="icons/icon-192.png" alt="" width="42" height="42"><div class="tt"><h1>Produção diária</h1><small id="sub-hd">GTF Milk · controle do Ivonei</small></div><span class="salvo" id="salvo"></span><button class="conta-b" id="conta-b" data-act="conta" data-st="desligado" aria-label="Conta do GTF Milk e banco da fazenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1 .5 7.97V18Z"/></svg><span>Entrar</span></button></div></header>
 <main id="main"></main>
 <nav><div>
   <button data-v="lancar" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 14h7M8.5 18h4"/></svg>Lançar</button>
@@ -247,6 +255,6 @@ input.data::-webkit-date-and-time-value{text-align:left}
   <button data-v="estoque"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9.5L12 4l9 5.5V21"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>Estoque</button>
   <button data-v="planilha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>Planilha</button>
 </div></nav>
-<script type="module" src="app.js?v=20261212-1212"></script>
+<script type="module" src="app.js?v=20261212-1227"></script>
 </body>
 </html>
