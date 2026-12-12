@@ -910,11 +910,11 @@ function siloSvg(p, sd, estado) {
       <text x="60" y="${nv > .45 ? 104 : 40}" class="silo-pct ${nv > .45 ? 'dentro' : ''}">${pct}</text></svg>`;
   }
   const H = 78, h = H * nv, y0 = 112 - h;
-  return `<svg viewBox="0 0 120 130" class="silo" aria-hidden="true"><defs><clipPath id="c${uid}"><rect x="28" y="34" width="64" height="78" rx="3"/></clipPath><linearGradient id="g${uid}" x1="0" x2="1"><stop offset="0" stop-color="${cor}" stop-opacity=".78"/><stop offset=".5" stop-color="${cor}"/><stop offset="1" stop-color="${cor}" stop-opacity=".78"/></linearGradient></defs>
+  return `<svg viewBox="0 0 120 130" class="silo" aria-hidden="true"><defs><clipPath id="c${uid}"><rect x="28" y="34" width="64" height="78"/></clipPath><linearGradient id="g${uid}" x1="0" x2="1"><stop offset="0" stop-color="${cor}" stop-opacity=".78"/><stop offset=".5" stop-color="${cor}"/><stop offset="1" stop-color="${cor}" stop-opacity=".78"/></linearGradient></defs>
     <path d="M14 116h92" class="silo-chao"/>
-    <path d="M28 34C28 18 44 8 60 8s32 10 32 26Z" class="silo-teto"/>
-    <rect x="28" y="34" width="64" height="78" rx="3" class="silo-corpo"/>
-    <g clip-path="url(#c${uid})">${nv > 0 ? `<rect x="28" y="${y0.toFixed(1)}" width="64" height="${h.toFixed(1)}" fill="url(#g${uid})"/>` : ''}${[46, 58, 70, 82, 94, 106].map(y => `<path d="M28 ${y}h64" class="silo-anel"/>`).join('')}</g>
+    <path d="M22 36L60 17L98 36Z" class="silo-teto"/><path d="M60 17L36 36M60 17L48 36M60 17L72 36M60 17L84 36" class="silo-gomo"/><path d="M22 36h76" class="silo-beiral"/><path d="M55 17h10l-5-5Z" class="silo-teto"/>
+    <rect x="28" y="34" width="64" height="78" class="silo-corpo"/>
+    <g clip-path="url(#c${uid})">${nv > 0 ? `<rect x="28" y="${y0.toFixed(1)}" width="64" height="${h.toFixed(1)}" fill="url(#g${uid})" opacity=".92"/>` : ''}${[40, 46, 52, 58, 64, 70, 76, 82, 88, 94, 100, 106].map(y => `<path d="M28 ${y}h64" class="silo-anel"/>`).join('')}${[36, 50, 66, 82].map(x => `<path d="M${x} 34v78" class="silo-mont"/>`).join('')}</g>
     <path d="M96 40v72M101 40v72M96 48h5M96 60h5M96 72h5M96 84h5M96 96h5M96 108h5" class="silo-escada"/>
     <text x="60" y="${nv > .3 ? Math.min(106, y0 + 18).toFixed(0) : 28 + 78 / 2 + 6}" class="silo-pct ${nv > .3 ? 'dentro' : ''}">${pct}</text></svg>`;
 }
