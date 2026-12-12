@@ -807,7 +807,7 @@ const fatorUn = u => u.t === 't' ? 1000 : porUnidade(u) ? n(u.kg) : 1;
 function kgTxt(kg) {
   if (kg == null) return '—';
   const a = Math.abs(kg);
-  return a >= 1000 ? `${(kg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: a >= 1e5 ? 0 : 1 })} t` : `${Math.round(kg).toLocaleString('pt-BR')} kg`;
+  return a >= 1000 ? `${(kg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: a >= 1e5 ? 0 : 1, maximumFractionDigits: a >= 1e5 ? 0 : 1 })} t` : `${Math.round(kg).toLocaleString('pt-BR')} kg`;
 }
 function emUn(kg, u) { // "34 sacos" quando o produto é contado em saco ou outra unidade
   if (!porUnidade(u)) return '';
@@ -910,10 +910,11 @@ function eqHtml() {
 // desenho do silo: o nível desce conforme o trato consome (100% = depois da última chegada ou contagem)
 const TRINCHEIRA = /silagem|pre ?secado|palha/;
 function bolasSvg(p, sd, estado) { // produto em bolas: pilha de bolas que vai diminuindo
-  const nv = sd ? sd.nivel : 0, tot = 6, vis = sd && sd.kg > 0 ? Math.max(1, Math.ceil(nv * tot)) : 0;
+  const u = unDe(p.id), q = sd && n(u.kg) > 0 ? Math.round(Math.max(0, sd.kg) / n(u.kg)) : null;
+  const nv = sd ? sd.nivel : 0, tot = 6; // poucas bolas: desenha só as que tem
+  const vis = sd && sd.kg > 0 ? Math.min(Math.max(1, Math.ceil(nv * tot)), q != null ? Math.max(1, q) : tot) : 0;
   const cor = { acabou: '#F2A7A0', pedir: '#F2A7A0', atencao: '#F0CF85', ok: '#B9D8A0', parado: '#D5D9D2', sem: '#E4E0D4' }[estado];
   const pos = [[30, 96], [60, 96], [90, 96], [45, 68], [75, 68], [60, 40]];
-  const u = unDe(p.id), q = sd && n(u.kg) > 0 ? Math.round(Math.max(0, sd.kg) / n(u.kg)) : null;
   return `<svg viewBox="0 0 120 130" class="silo" aria-hidden="true"><path d="M8 116h104" class="silo-chao"/>
     ${pos.map(([x, y], i) => i < vis ? `<g><circle cx="${x}" cy="${y}" r="15" fill="${cor}" stroke="#6F7F66" stroke-width="1.6"/><circle cx="${x}" cy="${y}" r="9" fill="none" stroke="#6F7F66" stroke-width="1" opacity=".6"/><circle cx="${x}" cy="${y}" r="3.5" fill="#6F7F66" opacity=".7"/></g>` : `<circle cx="${x}" cy="${y}" r="15" fill="none" stroke="#C8C1AE" stroke-width="1.4" stroke-dasharray="3 3"/>`).join('')}
     <text x="60" y="20" class="silo-pct">${sd ? (q != null ? q + (q === 1 ? ' bola' : ' bolas') : Math.round(nv * 100) + '%') : '—'}</text></svg>`;
