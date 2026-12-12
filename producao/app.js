@@ -2,6 +2,7 @@
 // A planilha do Excel (aba Planilha) tem as mesmas colunas da planilha do Paulo e serve de cópia de segurança.
 import { SEMENTE } from './semente.js';
 import { TRATO_PADRAO } from './trato-padrao.js';
+import { calcRel, dm as dmR } from './relatorio-sobras.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -573,6 +574,7 @@ function sbClique(b, d) { // devolve true se tratou o clique
     i < 0 ? sel.push(d.sbtrat) : sel.splice(i, 1); sb.form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); sbRascunho(); return true;
   }
   if (d.sbper) { document.querySelectorAll('#sb-per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return true; }
+  if (d.relper) { rel.per = d.relper; render(); if (rel.per === 'outro') setTimeout(() => $('#rel-de')?.focus(), 50); return true; }
   switch (d.act) {
     case 'trato-aba': gravar(K_TABA, d.aba); render(); scrollTo(0, 0); return true;
     case 'sb-dia': { if (sobRasc[sb.dia]) toast('Esse dia ficou SEM SALVAR.'); const nd = maisDias(sb.dia, +d.d); if (nd <= hoje()) { sb.dia = nd; sb.form = null; render(); } return true; }
@@ -598,6 +600,7 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'sb-apagar-sim': delete sobras[sb.dia]; delete sobRasc[sb.dia]; gravar(K_SOB, sobras); gravar(K_SOBR, sobRasc); sb.form = null; render(); toast('Dia apagado.'); return true;
     case 'sb-exp-share': case 'sb-exp-baixar': sbExportar(d.act === 'sb-exp-share', b); return true;
     case 'sb-imp-nao': sbImp = null; render(); return true;
+    case 'rel-share': case 'rel-baixar': relPdf(d.act === 'rel-share', b); return true;
     case 'sb-imp-sim': sbImportar(); return true;
   }
   return false;
@@ -683,10 +686,80 @@ async function sbLerArquivo(arq) {
   } catch (err) { console.error(err); toast(err && err.message === 'nao-e-sobras' ? 'Essa não é uma planilha de sobras do app Trato.' : 'Não consegui ler essa planilha.'); }
 }
 
+// ---------- relatório de sobras (aba Trato → Relatório) ----------
+const K_FAIXA = 'prod.sobras.faixa';
+let rel = { per: 'mes', de: '', ate: '' };
+const faixa = () => { const f = ler(K_FAIXA, null); return f && f.min >= 0 && f.max > f.min ? f : { min: 2, max: 5 }; };
+function relPeriodo() {
+  const h = hoje();
+  if (rel.per === 'passado') { const m = mesMais(mesDe(h), -1); return [m + '-01', `${m}-${pad(diasDoMes(m))}`]; }
+  if (rel.per === '7') return [maisDias(h, -6), h];
+  if (rel.per === 'outro') { let de = rel.de || mesDe(h) + '-01', ate = rel.ate || h; if (ate > h) ate = h; if (de > ate) [de, ate] = [ate, de]; return [de, ate]; }
+  return [mesDe(h) + '-01', h];
+}
+const corPct = (p, fx) => p == null ? '' : p > fx.max ? 'alto' : p < fx.min ? 'baixo' : 'bom';
+function barrasSvg(l, R) {
+  const n = R.dias.length, W = 300, H = 64, bw = W / n, topo = Math.max(R.faixa.max * 1.6, l.maxPct * 1.08, 4), y = v => H - (Math.min(v, topo) / topo) * H;
+  const band = `<rect x="0" y="${y(R.faixa.max)}" width="${W}" height="${y(R.faixa.min) - y(R.faixa.max)}" class="rb-faixa"/>`;
+  const bars = l.serie.map((s, i) => s.pct == null ? '' : `<rect x="${(i * bw + bw * .16).toFixed(1)}" y="${y(s.pct).toFixed(1)}" width="${(bw * .68).toFixed(1)}" height="${Math.max(1.5, H - y(s.pct)).toFixed(1)}" rx="${Math.min(2, bw * .25).toFixed(1)}" class="rb-${corPct(s.pct, R.faixa)}"><title>${dmR(s.dia)}: ${f1(s.pct)}% (${f0(s.sobra)} kg)</title></rect>`).join('');
+  const passo = n > 20 ? 5 : n > 10 ? 2 : 1;
+  const eixo = R.dias.map((d, i) => i % passo === 0 || i === n - 1 ? `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${H + 11}" text-anchor="middle">${+d.slice(8)}</text>` : '').join('');
+  return `<svg class="rel-barras" viewBox="0 -2 ${W} ${H + 15}" role="img" aria-label="Sobra % por dia de ${l.nome}">${band}<line x1="0" x2="${W}" y1="${H}" y2="${H}" class="rb-base"/>${bars}${eixo}</svg>`;
+}
+function telaRelatorio() {
+  const [de, ate] = relPeriodo(), fx = faixa(), R = calcRel(sobras, LOTES_SOB, de, ate, fx);
+  const temDados = R.porLote.some(l => l.dias);
+  const chip = (v, t) => `<button class="chip" data-relper="${v}" aria-pressed="${rel.per === v}">${t}</button>`;
+  const qs = Object.entries(R.quem).sort((a, b) => b[1].dias - a[1].dias);
+  return `
+  <section class="card">${tit('grafico', 'Relatório de sobras')}
+    <div class="chips">${chip('mes', 'Este mês')}${chip('passado', 'Mês passado')}${chip('7', 'Últimos 7 dias')}${chip('outro', 'Outro período')}</div>
+    ${rel.per === 'outro' ? `<div class="grid2" style="margin-top:10px"><div class="f"><label for="rel-de">De</label><input type="date" class="txt data" id="rel-de" value="${de}" max="${hoje()}"></div><div class="f"><label for="rel-ate">Até</label><input type="date" class="txt data" id="rel-ate" value="${ate}" max="${hoje()}"></div></div>` : ''}
+    <p class="dica">${dmR(de)} a ${dmR(ate)} · ${R.dias.length} dias · ${R.dias.length - R.semNada.length} com sobra anotada</p>
+    <div class="faixa-in"><span>Faixa boa de sobra</span><input class="num" id="rel-min" inputmode="decimal" value="${String(fx.min).replace('.', ',')}" aria-label="Mínimo"><span>% a</span><input class="num" id="rel-max" inputmode="decimal" value="${String(fx.max).replace('.', ',')}" aria-label="Máximo"><span>%</span></div>
+    <p class="dica" style="margin-top:4px">Combine a faixa com o Paulo. Abaixo dela as vacas podem estar ficando sem comida. Acima, é comida sobrando no cocho.</p>
+  </section>
+  ${!temDados ? `<section class="card"><p class="dica" style="margin:0">Nenhuma sobra anotada nesse período.</p></section>` : `
+  <div class="rel-lotes">${R.porLote.map(l => `<section class="card rel-lote">
+    <div class="rel-cab"><b>${l.nome}</b><span class="rel-pct ${corPct(l.pct, fx)}">${l.pct == null ? '—' : f1(l.pct) + '%'}</span></div>
+    <p class="dica" style="margin:0 0 6px">${l.dias ? `${l.dias} ${l.dias === 1 ? 'dia' : 'dias'} · ${f0(l.sobraKg)} kg de sobra${l.erro != null ? ` · erro de carga ${l.erro > 0 ? '+' : ''}${f1(l.erro)}%` : ''}` : 'Sem anotação no período'}</p>
+    ${l.dias ? barrasSvg(l, R) : ''}
+    ${l.acima.length || l.abaixo.length ? `<p class="rel-fora">${l.acima.length ? `<span class="alto">${l.acima.length} acima</span>` : ''}${l.abaixo.length ? `<span class="baixo">${l.abaixo.length} abaixo</span>` : ''}</p>` : ''}
+  </section>`).join('')}</div>
+  <p class="rel-leg"><span class="bom"></span>dentro da faixa <span class="baixo"></span>abaixo <span class="alto"></span>acima <span class="faixa"></span>faixa boa</p>
+  <section class="card">${tit('ocorr', 'Pontos de atenção')}
+    ${R.alertas.length ? `<ul class="rel-al">${R.alertas.map(a => `<li class="${a.t}">${esc(a.txt)}</li>`).join('')}</ul>` : `<p class="dica" style="margin:0">Tudo dentro da faixa no período.</p>`}
+  </section>
+  <section class="card">${tit('tratador', 'Quem anotou')}
+    <table class="tab"><thead><tr><th>Tratador</th><th>Dias</th><th>Lotes pesados</th></tr></thead><tbody>
+    ${qs.map(([nm, q]) => `<tr><td>${esc(nm)}</td><td>${q.dias}</td><td>${q.lotes}</td></tr>`).join('')}</tbody></table>
+    ${R.semNada.length ? `<p class="dica">Sem anotação: ${R.semNada.map(dmR).join(', ')}</p>` : ''}
+  </section>`}
+  <section class="card">${tit('planilha', 'Mandar o relatório')}
+    <p class="dica" style="margin:0 0 10px">PDF com o resumo por lote, o gráfico de cada dia, os pontos de atenção e quem anotou. Bom para mandar ao Paulo.</p>
+    <div class="row">${navigator.canShare ? `<button class="btn pri" data-act="rel-share" ${temDados ? '' : 'disabled'}>Enviar PDF</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="rel-baixar" ${temDados ? '' : 'disabled'}>Baixar PDF</button></div>
+  </section>`;
+}
+async function relPdf(compartilhar, botao) {
+  const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa());
+  botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
+  try {
+    const { pdfRel } = await import('./relatorio-sobras.js');
+    const blob = await pdfRel(R), nome = `Relatório de sobras GTF ${dmR(de).replace('/', '-')} a ${dmR(ate).replace('/', '-')}.pdf`, arq = new File([blob], nome, { type: 'application/pdf' });
+    if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
+      try { await navigator.share({ files: [arq], title: 'Relatório de sobras GTF' }); } catch (err) { if (err && err.name !== 'AbortError') throw err; }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    }
+  } catch (err) { console.error(err); toast('Não consegui gerar o PDF.'); }
+  botao.disabled = false; botao.textContent = txt;
+}
+
 function telaTratoAbas() {
   const aba = ler(K_TABA, 'dieta');
-  return `<div class="seg" role="tablist"><button data-act="trato-aba" data-aba="dieta" aria-pressed="${aba !== 'sobras'}">Tabela da dieta</button><button data-act="trato-aba" data-aba="sobras" aria-pressed="${aba === 'sobras'}">Sobras do dia</button></div>
-  ${aba === 'sobras' ? telaSobras() : telaTrato()}`;
+  return `<div class="seg" role="tablist"><button data-act="trato-aba" data-aba="dieta" aria-pressed="${aba !== 'sobras' && aba !== 'relatorio'}">Dieta</button><button data-act="trato-aba" data-aba="sobras" aria-pressed="${aba === 'sobras'}">Sobras do dia</button><button data-act="trato-aba" data-aba="relatorio" aria-pressed="${aba === 'relatorio'}">Relatório</button></div>
+  ${aba === 'sobras' ? telaSobras() : aba === 'relatorio' ? telaRelatorio() : telaTrato()}`;
 }
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
@@ -815,6 +888,12 @@ document.addEventListener('click', e => {
   }
 });
 document.addEventListener('change', async e => {
+  if (e.target.id === 'rel-de' || e.target.id === 'rel-ate') { rel[e.target.id === 'rel-de' ? 'de' : 'ate'] = e.target.value; e.target.blur(); render(); return; }
+  if (e.target.id === 'rel-min' || e.target.id === 'rel-max') {
+    const a = n(sbNum($('#rel-min').value)), z = n(sbNum($('#rel-max').value));
+    if (a == null || z == null || a < 0 || z <= a || z > 50) { toast('Faixa inválida: o mínimo tem que ser menor que o máximo.'); render(); return; }
+    gravar(K_FAIXA, { min: a, max: z }); render(); return;
+  }
   if (e.target.id === 'sb-imp') { const a = e.target.files && e.target.files[0]; e.target.value = ''; if (a) sbLerArquivo(a); return; }
   if (e.target.id === 't-tratos-n') { render(); return; }
   if (e.target.id === 'per-de' || e.target.id === 'per-ate') {

@@ -166,7 +166,7 @@ h3{font-family:var(--fd);font-weight:800;font-size:19px;margin:20px 0 10px}
 input.data{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:50px;font-size:17px;font-weight:700;text-align:left;line-height:1.2}
 input.data::-webkit-date-and-time-value{text-align:left}
 .seg{display:flex;gap:4px;background:var(--surface-2);border-radius:14px;padding:4px;margin-bottom:14px}
-.seg button{flex:1;border:0;border-radius:11px;padding:10px 6px;font-weight:800;font-size:15px;background:transparent;color:var(--ink-2);cursor:pointer}
+.seg button{flex:1;border:0;border-radius:11px;padding:10px 4px;font-weight:800;font-size:14.5px;background:transparent;color:var(--ink-2);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--surface);color:var(--brand-dk);box-shadow:0 1px 4px rgba(60,45,15,.18)}
 .sb-kg{font-family:var(--f);font-size:12.5px;font-weight:700;color:var(--ink-2);margin-left:4px}
 .sb-calc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px;background:var(--brand-soft);border-radius:12px;padding:8px 10px}
@@ -174,7 +174,29 @@ input.data::-webkit-date-and-time-value{text-align:left}
 .sb-calc b{font-size:15px;color:var(--brand-dk);font-variant-numeric:tabular-nums;white-space:nowrap}
 .sb-calc .ruim b{color:var(--alert)}
 .f label i{font-style:normal;font-weight:500;opacity:.75}
-.imp-trat{cursor:pointer}.imp-trat svg{width:20px;height:20px}
+.imp-trat{cursor:pointer}
+.faixa-in{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-weight:700;font-size:15px}
+.faixa-in>span:first-child{flex-basis:100%}
+.faixa-in .num{width:64px;text-align:center;padding:8px 6px}
+.rel-lotes{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-bottom:6px}
+.rel-lote{margin:0}
+.rel-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.rel-cab b{font-family:var(--fd);font-weight:800;font-size:19px}
+.rel-pct{font-family:var(--fd);font-weight:800;font-size:26px;font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.rel-pct.bom{color:var(--brand)}.rel-pct.alto{color:#C62828}.rel-pct.baixo{color:#9A5B00}
+.rel-barras{width:100%;height:auto;display:block}
+.rel-barras .rb-faixa{fill:#E3EFDD}.rel-barras .rb-base{stroke:var(--line);stroke-width:1}
+.rel-barras .rb-bom{fill:#2C5B3B}.rel-barras .rb-alto{fill:#C62828}.rel-barras .rb-baixo{fill:#D99A1E}
+.rel-barras text{font-size:9px;fill:var(--ink-2);font-weight:700}
+.rel-fora{display:flex;gap:8px;margin:6px 0 0;font-size:13px;font-weight:800}
+.rel-fora span{border-radius:999px;padding:3px 9px}.rel-fora .alto{background:#FCE4E1;color:#A61B1B}.rel-fora .baixo{background:#FBEFD5;color:#7A4A00}
+.rel-leg{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12.5px;color:var(--ink-2);font-weight:700;margin:4px 4px 14px}
+.rel-leg span{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:-8px}
+.rel-leg .bom{background:#2C5B3B}.rel-leg .baixo{background:#D99A1E}.rel-leg .alto{background:#C62828}.rel-leg .faixa{background:#E3EFDD;border:1px solid #C9DEC0}
+.rel-al{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.rel-al li{position:relative;padding-left:18px;font-size:14.5px;line-height:1.35}
+.rel-al li::before{content:"";position:absolute;left:2px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--ink-2)}
+.rel-al li.alto::before,.rel-al li.erro::before{background:#C62828}.rel-al li.baixo::before{background:#D99A1E}.imp-trat svg{width:20px;height:20px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -187,6 +209,6 @@ input.data::-webkit-date-and-time-value{text-align:left}
   <button data-v="trato"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/></svg>Trato</button>
   <button data-v="planilha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>Planilha</button>
 </div></nav>
-<script type="module" src="app.js?v=20261212-0920"></script>
+<script type="module" src="app.js?v=20261212-1159"></script>
 </body>
 </html>

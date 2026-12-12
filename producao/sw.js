@@ -1,5 +1,5 @@
 // Produção diária: guarda o app no celular para abrir sem internet.
-const VERSION = 'prod-20261212-0920';
+const VERSION = 'prod-20261212-1159';
 const ARQS = [
 "/campo/producao/",
 "/campo/producao/app.js",
@@ -13,10 +13,12 @@ const ARQS = [
 "/campo/producao/index.html",
 "/campo/producao/manifest.webmanifest",
 "/campo/producao/planilha.js",
+"/campo/producao/relatorio-sobras.js",
 "/campo/producao/semente.js",
 "/campo/producao/sobras-xlsx.js",
 "/campo/producao/trato-padrao.js",
 "/campo/producao/vendor/exceljs.min.js",
+"/campo/producao/vendor/jspdf.umd.min.js",
 "/campo/producao/vendor/xlsx.full.min.js"
 ];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARQS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
