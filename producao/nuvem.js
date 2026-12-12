@@ -27,7 +27,7 @@ export const REGRA = `    // Caderno de campo: máquinas, manutenções e tarefa
 `;
 
 // o que vai para o banco: chave do celular → documentos
-const MAPAS = { 'prod.dias.v1': 'dia_', 'prod.sobras.v1': 'sob_' };
+const MAPAS = { 'prod.dias.v1': 'dia_', 'prod.sobras.v1': 'sob_', 'prod.tratos.v1': 'tra_' };
 const DOCS = { 'prod.sobras.faixa': 'cfg_faixa', 'prod.tratadores': 'cfg_trat', 'prod.trato.vacas': 'cfg_vacas' };
 const K_EST = 'prod.estoque.v1';
 export const CHAVES = [...Object.keys(MAPAS), ...Object.keys(DOCS), K_EST];
@@ -67,7 +67,7 @@ function montar(k, docs) { // docs: { docId: dado }
   v.movs.sort((a, b) => (a.em < b.em ? -1 : 1));
   return v;
 }
-const dono = id => (id.startsWith('dia_') ? 'prod.dias.v1' : id.startsWith('sob_') ? 'prod.sobras.v1' : id.startsWith('ep_') || id.startsWith('em_') || id === 'ecfg' ? K_EST : Object.keys(DOCS).find(k => DOCS[k] === id));
+const dono = id => (id.startsWith('dia_') ? 'prod.dias.v1' : id.startsWith('sob_') ? 'prod.sobras.v1' : id.startsWith('tra_') ? 'prod.tratos.v1' : id.startsWith('ep_') || id.startsWith('em_') || id === 'ecfg' ? K_EST : Object.keys(DOCS).find(k => DOCS[k] === id));
 
 export const nuvem = { estado: ler(K_ON, false) ? 'entrando' : 'desligado', email: '', erro: '', ultimo: null };
 let FB = null, auth = null, db = null, parar = null, sombra = ler(K_SOMBRA, {}), aoMudar = () => {}, aoEstado = () => {}, juntou = false;

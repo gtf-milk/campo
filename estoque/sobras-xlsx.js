@@ -127,13 +127,28 @@ export async function gerarSobras(sobras, lotes, opts = {}) {
       for (const [j, f, fmt, res] of tot) { const c = ws.getCell(rt, c0 + j); c.value = { formula: f, result: res ?? '' }; c.numFmt = `${fmt};-${fmt};""`; }
     });
   }
-  // aba escondida com os números exatos de cada dia (para importar no app Produção)
+  // tratos confirmados pelo tratador (aba que dá para ler)
+  const trs = Object.values(opts.tratos || {}).sort((a, b) => (a.dia + a.em < b.dia + b.em ? -1 : 1));
+  if (trs.length) {
+    const wt = wb.addWorksheet('TRATOS CONFIRMADOS', { views: [{ showGridLines: false }], properties: { tabColor: { argb: 'FF8A4B22' } } });
+    const cab = ['DATA', 'HORA', 'LOTE', 'TRATO', 'VACAS', 'TOTAL (KG)', 'TRATADOR', 'SITUAÇÃO'], larg = [11, 8, 26, 9, 9, 12, 16, 22];
+    cab.forEach((t, j) => { const c = wt.getCell(1, j + 1); c.value = t; c.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4B2E1A' } }; c.alignment = { horizontal: 'center' }; wt.getColumn(j + 1).width = larg[j]; });
+    trs.forEach((t, i) => {
+      const r = i + 2, d = new Date(t.em), [a, m, dd] = t.dia.split('-').map(Number);
+      const vals = [new Date(Date.UTC(a, m - 1, dd)), `${pad(d.getHours())}:${pad(d.getMinutes())}`, t.lote || t.aba, `${t.ordem}º de ${t.n}`, t.vacas, t.total, t.tratador || '', t.cancelado ? `CANCELADO ${new Date(t.cancelado.em).toLocaleDateString('pt-BR')}` : 'confirmado'];
+      vals.forEach((v, j) => { const c = wt.getCell(r, j + 1); c.value = v; c.border = BORDA; c.font = { name: 'Arial', size: 10, color: { argb: t.cancelado ? 'FF9A1B1B' : 'FF16252A' }, strike: !!t.cancelado && j < 6 }; c.alignment = { horizontal: j === 2 || j === 6 || j === 7 ? 'left' : 'center' }; });
+      wt.getCell(r, 1).numFmt = 'dd/mm/yyyy'; wt.getCell(r, 6).numFmt = '#,##0.0';
+    });
+  }
+  // aba escondida com os números exatos de cada dia (para importar no app Trato e Estoque)
   const wd = wb.addWorksheet('dados', { state: 'hidden' });
   wd.getCell('A1').value = MARCA; wd.getCell('B1').value = opts.tratador || ''; wd.getCell('C1').value = new Date().toISOString();
-  Object.keys(sobras).sort().forEach((k, i) => {
+  let lin = 2;
+  Object.keys(sobras).sort().forEach(k => {
     const { alteracoes, ...r } = sobras[k];
-    wd.getCell(i + 2, 1).value = k; wd.getCell(i + 2, 2).value = JSON.stringify(r);
+    wd.getCell(lin, 1).value = k; wd.getCell(lin, 2).value = JSON.stringify(r); lin++;
   });
+  for (const t of trs) { wd.getCell(lin, 1).value = 'T:' + t.id; wd.getCell(lin, 2).value = JSON.stringify(t); lin++; }
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
@@ -146,12 +161,14 @@ export async function lerSobras(arq) {
   const wd = wb.getWorksheet('dados');
   if (!wd || String(wd.getCell('A1').value) !== MARCA) throw new Error('nao-e-sobras');
   const txt = c => { const v = c.value; return v == null ? '' : typeof v === 'object' && v.richText ? v.richText.map(x => x.text).join('') : String(v); };
-  const dias = {};
+  const dias = {}, tratos = {};
   for (let i = 2; i <= wd.rowCount; i++) {
     const k = txt(wd.getCell(i, 1)), j = txt(wd.getCell(i, 2));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !j) continue;
+    if (!j) continue;
+    if (k.startsWith('T:')) { try { const t = JSON.parse(j); if (t && t.id && t.dia && t.aba) tratos[t.id] = t; } catch {} continue; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
     try { const r = JSON.parse(j); if (r && r.lotes) dias[k] = r; } catch {}
   }
-  return { tratador: txt(wd.getCell('B1')), enviadaEm: txt(wd.getCell('C1')), dias };
+  return { tratador: txt(wd.getCell('B1')), enviadaEm: txt(wd.getCell('C1')), dias, tratos };
 }
 

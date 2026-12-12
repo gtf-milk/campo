@@ -441,6 +441,8 @@ function setTratos(l, t) { const o = ler(K_TTRATOS, {}); o[l.aba] = t; gravar(K_
 // diferença = consumo − real · teórico = consumo × kg/cab/dia · erro de carga % = (tratado − teórico) × 100 ÷ teórico · sobra % = sobra × 100 ÷ tratado
 const K_SOB = 'prod.sobras.v1', K_SOBR = 'prod.sobras.rasc.v1', K_TABA = 'prod.trato.aba';
 let sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {});
+const K_TRR = 'prod.tratos.v1'; // tratos confirmados no app dos tratadores (chegam pela planilha do WhatsApp)
+let tratosReg = ler(K_TRR, {});
 const LOTES_SOB = [
   { k: 'prim', nome: 'Primíparas', re: /PRIM/i },
   { k: 'alta', nome: 'Alta', re: /ALTA/i },
@@ -666,19 +668,27 @@ function sbPlano(dias) {
     return p;
   }).filter(p => p.novos.length || p.trocas.length || p.iguais.length);
 }
+function trPlano(trs) { // tratos novos e os que foram cancelados depois
+  const novos = [], cancel = [];
+  for (const t of Object.values(trs || {})) { const c = tratosReg[t.id]; if (!c) novos.push(t); else if (t.cancelado && !c.cancelado) cancel.push(t); }
+  return { novos, cancel };
+}
 function sbImpHtml() {
-  if (!sbImp) return `<div class="row" style="margin-bottom:12px"><label class="btn lin full imp-trat" for="sb-imp">${ic('importar')}Importar sobras de um tratador</label><input type="file" id="sb-imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>`;
-  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length);
+  if (!sbImp) return `<div class="row" style="margin-bottom:12px"><label class="btn lin full imp-trat" for="sb-imp">${ic('importar')}Importar tratos e sobras de um tratador</label><input type="file" id="sb-imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>`;
+  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length), tp = sbImp.tr, temTr = tp.novos.length || tp.cancel.length;
+  const trTxt = temTr ? `<li><span>Tratos</span><b>${tp.novos.filter(t => !t.cancelado).length} confirmados${tp.cancel.length || tp.novos.some(t => t.cancelado) ? ` · ${tp.cancel.length + tp.novos.filter(t => t.cancelado).length} cancelados` : ''}</b></li>` : '';
   const dd = s => { const d = deIso(s); return `${d.getDate()}/${pad(d.getMonth() + 1)}`; };
   return `<div class="card conf" id="conf"><p class="conf-t">Sobras enviadas por ${esc(sbImp.tratador || 'tratador')}</p>
-    ${mudam.length ? `<ul class="conf-l">${mudam.map(x => `<li><span>${dd(x.dia)}</span><b>${x.novos.length ? `entra ${x.novos.map(nomeLt).join(', ')}` : ''}${x.novos.length && x.trocas.length ? ' · ' : ''}${x.trocas.length ? `<s>troca</s> ${x.trocas.map(nomeLt).join(', ')}` : ''}${x.rasc ? '<br><small style="color:var(--warn)">você tem alteração não salva neste dia</small>' : ''}</b></li>`).join('')}</ul>
+    ${mudam.length || temTr ? `<ul class="conf-l">${trTxt}${mudam.map(x => `<li><span>${dd(x.dia)}</span><b>${x.novos.length ? `entra ${x.novos.map(nomeLt).join(', ')}` : ''}${x.novos.length && x.trocas.length ? ' · ' : ''}${x.trocas.length ? `<s>troca</s> ${x.trocas.map(nomeLt).join(', ')}` : ''}${x.rasc ? '<br><small style="color:var(--warn)">você tem alteração não salva neste dia</small>' : ''}</b></li>`).join('')}</ul>
       ${p.some(x => x.trocas.length) ? `<p class="dica" style="margin:-6px 0 12px">"Troca" = você já tinha esse lote nesse dia com outros números. Fica o do tratador (o seu vai para o histórico).</p>` : ''}
       <div class="row"><button class="btn lin" data-act="sb-imp-nao">Cancelar</button><button class="btn pri" data-act="sb-imp-sim">Confirmar e juntar</button></div>`
     : `<p class="dica" style="margin:0 0 12px">Nada novo: tudo o que veio já está igual no seu app.</p><button class="btn lin full" data-act="sb-imp-nao">Fechar</button>`}</div>`;
 }
 function sbImportar() {
   const agora = new Date().toISOString(), t = sbImp.tratador || 'tratador';
-  let nd = 0;
+  let nd = 0, nt = 0;
+  for (const t of [...sbImp.tr.novos, ...sbImp.tr.cancel]) { tratosReg[t.id] = t; nt++; }
+  if (nt && !gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
   for (const x of sbImp.plano) {
     if (!x.novos.length && !x.trocas.length) continue;
     const vem = sbImp.dias[x.dia], velho = sobras[x.dia], r = velho ? JSON.parse(JSON.stringify(velho)) : { lotes: {} };
@@ -690,17 +700,17 @@ function sbImportar() {
     else r.salvoEm = agora;
     sobras[x.dia] = r; nd++;
   }
-  if (!gravar(K_SOB, sobras)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+  if (nd && !gravar(K_SOB, sobras)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
   sbImp = null; sb.form = null; render(); scrollTo(0, 0);
-  toast(`Sobras de ${t} juntadas: ${nd === 1 ? '1 dia' : nd + ' dias'} ✓`);
+  toast(`${t}: ${nd ? (nd === 1 ? '1 dia de sobras' : nd + ' dias de sobras') : ''}${nd && nt ? ' e ' : ''}${nt ? (nt === 1 ? '1 trato' : nt + ' tratos') : ''} ✓`);
 }
 async function sbLerArquivo(arq) {
   toast('Lendo a planilha do tratador…');
   try {
     const { lerSobras } = await import('./sobras-xlsx.js');
     const r = await lerSobras(arq);
-    if (!Object.keys(r.dias).length) { toast('Essa planilha não tem dias de sobras.'); return; }
-    sbImp = { ...r, plano: sbPlano(r.dias) }; render(); sbIrConf();
+    if (!Object.keys(r.dias).length && !Object.keys(r.tratos || {}).length) { toast('Essa planilha não tem sobras nem tratos.'); return; }
+    sbImp = { ...r, plano: sbPlano(r.dias), tr: trPlano(r.tratos) }; render(); sbIrConf();
   } catch (err) { console.error(err); toast(err && err.message === 'nao-e-sobras' ? 'Essa não é uma planilha de sobras do app Trato.' : 'Não consegui ler essa planilha.'); }
 }
 
@@ -725,7 +735,7 @@ function barrasSvg(l, R) {
   return `<svg class="rel-barras" viewBox="0 -2 ${W} ${H + 15}" role="img" aria-label="Sobra % por dia de ${l.nome}">${band}<line x1="0" x2="${W}" y1="${H}" y2="${H}" class="rb-base"/>${bars}${eixo}</svg>`;
 }
 function telaRelatorio() {
-  const [de, ate] = relPeriodo(), fx = faixa(), R = calcRel(sobras, LOTES_SOB, de, ate, fx);
+  const [de, ate] = relPeriodo(), fx = faixa(), R = calcRel(sobras, LOTES_SOB, de, ate, fx, { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
   const temDados = R.porLote.some(l => l.dias);
   const chip = (v, t) => `<button class="chip" data-relper="${v}" aria-pressed="${rel.per === v}">${t}</button>`;
   const qs = Object.entries(R.quem).sort((a, b) => b[1].dias - a[1].dias);
@@ -748,6 +758,10 @@ function telaRelatorio() {
   <section class="card">${tit('ocorr', 'Pontos de atenção')}
     ${R.alertas.length ? `<ul class="rel-al">${R.alertas.map(a => `<li class="${a.t}">${esc(a.txt)}</li>`).join('')}</ul>` : `<p class="dica" style="margin:0">Tudo dentro da faixa no período.</p>`}
   </section>
+  ${R.tratos && R.tratos.length ? `<section class="card">${tit('cocho', 'Tratos confirmados')}
+    <table class="tab"><thead><tr><th>Lote</th><th>Confirmados</th><th>Faltaram</th></tr></thead><tbody>
+    ${R.tratos.map(t => `<tr><td>${esc(t.nome)}</td><td>${t.conf} de ${t.esp}</td><td class="b" style="${t.esp - t.conf ? 'color:#C62828' : ''}">${t.esp - t.conf || '—'}</td></tr>`).join('')}</tbody></table>
+    <p class="dica">Conta desde o primeiro trato confirmado no app dos tratadores, até ontem.</p></section>` : ''}
   <section class="card">${tit('tratador', 'Quem anotou')}
     <table class="tab"><thead><tr><th>Tratador</th><th>Dias</th><th>Lotes pesados</th></tr></thead><tbody>
     ${qs.map(([nm, q]) => `<tr><td>${esc(nm)}</td><td>${q.dias}</td><td>${q.lotes}</td></tr>`).join('')}</tbody></table>
@@ -759,7 +773,7 @@ function telaRelatorio() {
   </section>`;
 }
 async function relPdf(compartilhar, botao) {
-  const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa());
+  const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa(), { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
   try {
     const { pdfRel } = await import('./relatorio-sobras.js');
@@ -791,7 +805,7 @@ function listaProdutos() {
   const extras = Object.entries(est.produtos).filter(([id, p]) => p.extra && !ids.has(id)).map(([id, p]) => ({ id, nome: p.nome, manual: n(p.manual) ?? 0, extra: true }));
   return [...dieta, ...extras];
 }
-const motorEst = () => motor({ tab: tabelaTrato(), sobras, lotesSob: LOTES_SOB, vacasBase: vacasDe });
+const motorEst = () => motor({ tab: tabelaTrato(), sobras, lotesSob: LOTES_SOB, vacasBase: vacasDe, tratos: tratosReg, hoje: hoje() });
 const unDe = id => (est.produtos[id] && est.produtos[id].un) || { t: 'kg' };
 const fatorUn = u => u.t === 't' ? 1000 : u.t === 'saco' || u.t === 'outro' ? n(u.kg) : 1;
 function kgTxt(kg) {
@@ -922,7 +936,7 @@ function telaEstoque() {
   const S = situacao().sort((a, b) => ORDEM[a.pv.estado] - ORDEM[b.pv.estado] || (a.pv.dias ?? 1e9) - (b.pv.dias ?? 1e9) || a.p.nome.localeCompare(b.p.nome));
   const M = motorEst(), h = hoje(), dh = M.dia(h), av = est.aviso || 3, temAlgum = S.some(x => x.sd);
   const al = S.filter(x => x.pv.estado === 'pedir' || x.pv.estado === 'acabou');
-  const fonte = x => { if (x.reg) return 'trato de hoje'; const ks = LOTES_SOB.filter(lt => lt.re.test(x.l.aba) || lt.re.test(x.l.dieta || '')); return ks.length && x.v !== vacasDe(x.l) ? 'último trato registrado' : 'aba Trato'; };
+  const fonte = x => { if (x.conf) return `trato confirmado (${x.conf} de ${x.n})`; if (x.reg) return 'trato de hoje'; const ks = LOTES_SOB.filter(lt => lt.re.test(x.l.aba) || lt.re.test(x.l.dieta || '')); return ks.length && x.v !== vacasDe(x.l) ? 'último trato registrado' : 'aba Trato'; };
   return `
   ${eq ? eqHtml() : ''}
   ${al.length ? `<div class="aviso est-al"><b>Pedir já:</b> ${al.map(x => `${esc(x.p.nome)} (${x.pv.estado === 'acabou' ? 'acabou pela conta' : 'até ' + ddmm(x.pv.acaba)})`).join(', ')}</div>` : ''}
@@ -946,7 +960,7 @@ function telaEstoque() {
   <section class="card">${tit('rebanho', 'Vacas na conta de hoje')}
     <table class="tab"><thead><tr><th>Lote da dieta</th><th>Vacas</th><th>De onde veio</th></tr></thead><tbody>
     ${dh.lotes.map(x => `<tr><td>${esc(nomeLote(x.l))}</td><td class="b">${x.v}</td><td style="font-size:12.5px;color:var(--ink-2)">${fonte(x)}</td></tr>`).join('')}</tbody></table>
-    <p class="dica">O app usa as vacas do trato registrado em Sobras (seu ou dos tratadores). Nos dias sem registro, usa o último número conhecido ou o da aba Trato. Pré-parto vem sempre da aba Trato.</p>
+    <p class="dica">O estoque desconta o <b>trato confirmado</b> no app dos tratadores. Sem confirmação, usa as vacas registradas nas sobras, o último número conhecido ou o da aba Dieta, e o relatório mostra o trato que faltou confirmar.</p>
   </section>
   <section class="card">${tit('ocorr', 'Avisar quando faltar')}
     <div class="chips">${[2, 3, 5, 7].map(v => `<button class="chip" data-eav="${v}" aria-pressed="${av === v && !est.avOutro}">${v} dias</button>`).join('')}<button class="chip" data-eav="outro" aria-pressed="${!!est.avOutro}">Outro</button></div>
@@ -1098,7 +1112,7 @@ async function contaClique(b, d) {
 // quando outro líder muda algo no banco: recarrega e redesenha (sem atrapalhar quem está digitando)
 let redesenhar = false;
 function recarregar() {
-  dias = ler(K_DIAS, {}); sobras = ler(K_SOB, {}); est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
+  dias = ler(K_DIAS, {}); sobras = ler(K_SOB, {}); tratosReg = ler(K_TRR, {}); est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
   if (view === 'lancar' && modo === 'salvo') form = null;
   if ((view === 'trato' || view === 'sobras') && sb.form && sb.modo === 'salvo') sb.form = null;
   renderSeguro();

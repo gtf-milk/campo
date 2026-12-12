@@ -6,13 +6,13 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const TRAT_PADRAO = ['Lucas', 'Luan', 'Matheus', 'Otávio'];
 const K_CFG = 'tr.cfg.v1', K_TLOTE = 'tr.trato.lote', K_TVACAS = 'tr.trato.vacas', K_TTRATOS = 'tr.trato.tratos', K_VIEW = 'tr.view';
-const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados.v1', K_TARA = 'tr.tara';
+const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados.v1', K_TARA = 'tr.tara', K_TRREG = 'tr.tratos.v1';
 
 // ---------- armazenamento ----------
 const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-let cfg = ler(K_CFG, null), sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {});
+let cfg = ler(K_CFG, null), sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {}), tratosReg = ler(K_TRREG, {});
 
 // ---------- datas e números ----------
 const pad = n => String(n).padStart(2, '0');
@@ -76,6 +76,26 @@ function vacasDe(l) {
 }
 function setVacas(v) { const l = loteAtual(), vs = ler(K_TVACAS, {}); vs[l.aba] = Math.max(1, Math.min(999, Math.round(v) || 1)); gravar(K_TVACAS, vs); }
 function setTratos(l, t) { const o = ler(K_TTRATOS, {}); o[l.aba] = t; gravar(K_TTRATOS, o); }
+// ---------- confirmar o trato: só depois de confirmado ele conta para o estoque do Ivonei ----------
+let trConf = null; // { tipo: 'confirmar' | 'cancelar', id? }
+const tratosDoDia = (dia, aba) => Object.values(tratosReg).filter(t => t.dia === dia && t.aba === aba && !t.cancelado).sort((a, b) => (a.em < b.em ? -1 : 1));
+const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const ordinal = n => `${n}º`;
+function trItens(l, vacas, nT) { return l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(((i.kg * vacas) / nT) * 100) / 100 })); }
+function confirmarHtml(l, vacas, nT, ok) {
+  const feitos = tratosDoDia(hoje(), l.aba), k = feitos.length, prox = k + 1, extra = k >= nT;
+  const itens = trItens(l, vacas, nT), total = itens.reduce((t, i) => t + i.kg, 0);
+  let corpo = '';
+  if (trConf && trConf.tipo === 'confirmar') corpo = `<div class="conf-in" id="conf"><p class="conf-t">${extra ? `<span style="color:var(--danger)">Já confirmou ${k === 1 ? 'o trato' : `os ${k} tratos`} de hoje deste lote.</span><br>Confirmar um trato a mais?` : `Confirmar o ${ordinal(prox)} trato${nT > 1 ? ` de ${nT}` : ''} de hoje?`}</p>
+    <ul class="conf-l"><li><span>Lote</span><b>${esc(nomeLote(l))}</b></li><li><span>Vacas</span><b>${vacas}</b></li>${itens.map(i => `<li><span>${esc(i.nome)}</span><b>${fmtKg(i.kg)} kg</b></li>`).join('')}<li><span>Total do trato</span><b>${fmtKg(total)} kg</b></li></ul>
+    <div class="row"><button class="btn lin" data-act="tr-nao">Voltar</button><button class="btn pri" data-act="tr-sim">Sim, confirmar</button></div></div>`;
+  else if (trConf && trConf.tipo === 'cancelar') { const t = tratosReg[trConf.id]; corpo = `<div class="conf-in" id="conf"><p class="conf-t">Cancelar o ${ordinal(t.ordem)} trato (${hhmm(t.em)}, ${t.vacas} vacas)?<br><small>Só se esse trato não foi feito. Ele sai da conta do estoque.</small></p><div class="row"><button class="btn lin" data-act="tr-nao">Não</button><button class="btn perigo" data-act="tr-cancelar-sim">Cancelar o trato</button></div></div>`; }
+  return `<section class="card tr-conf">${tit('cocho', 'Tratos de hoje deste lote')}
+    ${feitos.length ? `<ul class="tr-feitos">${feitos.map(t => `<li><b>✓ ${ordinal(t.ordem)} trato</b><span>${t.vacas} vacas · ${fmtKg(t.total)} kg · ${hhmm(t.em)}</span><button class="hoje-btn" data-act="tr-cancelar" data-id="${t.id}">Cancelar</button></li>`).join('')}</ul>` : `<p class="dica" style="margin:0 0 10px">Nenhum trato confirmado hoje neste lote.</p>`}
+    ${corpo || `<button class="btn ${extra ? 'lin' : 'pri'} full grande-b" data-act="tr-confirmar" ${ok ? '' : 'disabled'}>${extra ? 'Confirmar um trato a mais' : `Confirmar o ${ordinal(prox)} trato${nT > 1 ? ` de ${nT}` : ''}`}</button>
+    <p class="dica">Confirme na hora de fazer o trato. Só o trato confirmado desconta do estoque.</p>`}
+  </section>`;
+}
 function telaTrato() {
   const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
   const vacas = vacasDe(l), tr = tratosDe(l), nT = tr.n;
@@ -106,6 +126,8 @@ function telaTrato() {
     </tbody></table>
     <p class="dica">A conta já está feita: kg/vaca/dia × nº de vacas ÷ nº de tratos.</p>
   </section>
+  ${confirmarHtml(l, vacas, nT, !(tr.outro && !(ler(K_TTRATOS, {})[l.aba]?.n >= 1)))}
+  ${cartaoEnvio()}
   <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.</span></p>`;
 }
 
@@ -123,6 +145,7 @@ const SB_CAMPOS = ['real', 'consumo', 'tratado', 'sobra'];
 function vacasDoTrato(lt) {
   const ls = tabelaTrato().lotes.filter(x => lt.re.test(x.aba) || lt.re.test(x.dieta || ''));
   if (ls.length !== 1 || LOTES_SOB.filter(o => o !== lt && (o.re.test(ls[0].aba) || o.re.test(ls[0].dieta || ''))).length) return null;
+  const conf = tratosDoDia(hoje(), ls[0].aba); if (conf.length) return conf[conf.length - 1].vacas; // o trato confirmado manda
   const v = Math.round(+ler(K_TVACAS, {})[ls[0].aba]);
   return v >= 1 ? v : null;
 }
@@ -196,7 +219,8 @@ function sbRascunho() {
   }, 300);
 }
 // envio para o Ivonei: um dia está pendente se nunca foi enviado ou se foi alterado depois do envio
-const pendentes = () => Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])).sort();
+const mudouTrato = d => Object.values(tratosReg).some(t => t.dia === d && (!enviados[d] || (t.cancelado ? t.cancelado.em : t.em) > enviados[d]));
+const pendentes = () => [...new Set([...Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])), ...Object.values(tratosReg).map(t => t.dia).filter(mudouTrato)])].sort();
 function sbEstado() {
   const r = sobras[sb.dia];
   if (sb.modo === 'salvo') {
@@ -249,7 +273,7 @@ function cartaoEnvio() {
     return ult ? `<div class="envio ok-env">${ic('enviar')}<span><b>Tudo enviado ao Ivonei</b><small>Último envio em ${quando(ult)}</small></span></div>` : '';
   }
   return `<div class="envio">
-    <span class="envio-t">${ic('enviar')}<span><b>${p.length === 1 ? '1 dia' : p.length + ' dias'} para enviar ao Ivonei</b><small>${p.map(dm).join(', ')}</small></span></span>
+    <span class="envio-t">${ic('enviar')}<span><b>${p.length === 1 ? '1 dia' : p.length + ' dias'} para enviar ao Ivonei</b><small>tratos confirmados e sobras</small><small>${p.map(dm).join(', ')}</small></span></span>
     <button class="btn amb full" data-act="sb-enviar">Enviar pelo WhatsApp</button></div>`;
 }
 function sbAcoes(dt) {
@@ -266,12 +290,13 @@ const irConf = () => setTimeout(() => $('#conf')?.scrollIntoView({ block: 'cente
 async function enviar(botao) {
   const dias = pendentes();
   if (!dias.length) { toast('Não há dias para enviar.'); return; }
-  const sel = Object.fromEntries(dias.map(k => [k, sobras[k]]));
+  const sel = Object.fromEntries(dias.filter(k => sobras[k]).map(k => [k, sobras[k]]));
+  const trs = Object.fromEntries(Object.entries(tratosReg).filter(([, t]) => dias.includes(t.dia)));
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando a planilha…';
   try {
     const { gerarSobras } = await import('./sobras-xlsx.js');
-    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })), { tratador: cfg.nome });
-    const nome = `Sobras ${cfg.nome} ${dm(dias[0]).replace('/', '-')}${dias.length > 1 ? ' a ' + dm(dias[dias.length - 1]).replace('/', '-') : ''}.xlsx`;
+    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })), { tratador: cfg.nome, tratos: trs });
+    const nome = `Trato e sobras ${cfg.nome} ${dm(dias[0]).replace('/', '-')}${dias.length > 1 ? ' a ' + dm(dias[dias.length - 1]).replace('/', '-') : ''}.xlsx`;
     const arq = new File([blob], nome, { type: blob.type });
     let foi = false;
     if (navigator.canShare && navigator.canShare({ files: [arq] })) {
@@ -366,7 +391,7 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
   if (d.cfnome) { cf.nome = d.cfnome; cf.outro = false; render(); return; }
-  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); render(); return; }
+  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); trConf = null; render(); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
   if (d.ttr) {
@@ -429,6 +454,17 @@ document.addEventListener('click', async e => {
     case 'sb-cancelar-alt': delete sobRasc[sb.dia]; gravar(K_SOBR, sobRasc); sb.form = null; render(); scrollTo(0, 0); toast('Alteração cancelada.'); return;
     case 'sb-conf-nao': sb.conf = null; render(); return;
     case 'sb-enviar': enviar(b); return;
+    case 'tr-confirmar': trConf = { tipo: 'confirmar' }; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    case 'tr-cancelar': trConf = { tipo: 'cancelar', id: d.id }; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    case 'tr-nao': trConf = null; render(); return;
+    case 'tr-sim': {
+      const l = loteAtual(), vacas = vacasDe(l), nT = tratosDe(l).n, feitos = tratosDoDia(hoje(), l.aba), itens = trItens(l, vacas, nT);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
+      tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: feitos.length + 1, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
+      if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      trConf = null; render(); toast(`${ordinal(feitos.length + 1)} trato confirmado ✓`); return;
+    }
+    case 'tr-cancelar-sim': { const t = tratosReg[trConf.id]; t.cancelado = { em: new Date().toISOString() }; gravar(K_TRREG, tratosReg); trConf = null; render(); toast('Trato cancelado.'); return; }
   }
 });
 

@@ -22,7 +22,11 @@ export function produtosDaDieta(tab) {
 }
 
 // motor de contas: precisa da dieta, das sobras (vacas do trato por dia), dos lotes de sobra e das vacas da aba Trato
-export function motor({ tab, sobras, lotesSob, vacasBase }) {
+export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = '' }) {
+  // tratos confirmados no app dos tratadores (cancelados não contam)
+  const idx = {};
+  for (const t of Object.values(tratos)) if (t && !t.cancelado) { const a = (idx[t.dia] = idx[t.dia] || {}); (a[t.aba] = a[t.aba] || []).push(t); }
+  const confirmados = (d, aba) => (idx[d] && idx[d][aba]) || [];
   // lote de sobra → lote da dieta
   const mapa = {}; // aba → [k de sobras]
   for (const l of tab.lotes) mapa[l.aba] = lotesSob.filter(lt => lt.re.test(l.aba) || lt.re.test(l.dieta || '')).map(lt => lt.k);
@@ -39,6 +43,8 @@ export function motor({ tab, sobras, lotesSob, vacasBase }) {
   }
   // vacas de um lote da dieta no dia d + se veio de registro daquele dia
   function vacasLote(l, d) {
+    const c = confirmados(d, l.aba);
+    if (c.length) return { v: c[c.length - 1].vacas, reg: true, conf: c.length, n: Math.max(...c.map(t => t.n || 1)) };
     const ks = mapa[l.aba];
     if (ks.length) {
       const vs = ks.map(k => ultimo(k, d));
@@ -55,12 +61,26 @@ export function motor({ tab, sobras, lotesSob, vacasBase }) {
     const r = { lotes, reg: lotes.some(x => x.reg) };
     cache.set(d, r); return r;
   }
+  // o que saiu do estoque no dia: tratos confirmados (e, nos dias que já passaram, o trato que faltou confirmar pela média dos confirmados); sem confirmação, a estimativa pelas vacas
   function consumoDia(p, d) {
+    if (p.manual != null) return p.manual;
+    if (!p.porLote) return 0;
+    return dia(d).lotes.reduce((t, x) => {
+      const c = confirmados(d, x.l.aba);
+      if (!c.length) return t + x.v * (p.porLote[x.l.aba] || 0);
+      let kg = c.reduce((s, tr) => s + (tr.itens || []).reduce((s2, i) => s2 + (normNome(i.nome) === p.id ? i.kg : 0), 0), 0);
+      const faltam = Math.max(0, x.n - c.length);
+      if (faltam && hoje && d < hoje) kg += (faltam * kg) / c.length;
+      return t + kg;
+    }, 0);
+  }
+  // quanto gasta por dia daqui para frente (para dizer quantos dias dura): vacas × dieta
+  function taxaDia(p, d) {
     if (p.manual != null) return p.manual;
     if (!p.porLote) return 0;
     return dia(d).lotes.reduce((t, x) => t + x.v * (p.porLote[x.l.aba] || 0), 0);
   }
-  return { dia, consumoDia, vacasLote };
+  return { dia, consumoDia, taxaDia, vacasLote, confirmados };
 }
 
 // saldo do produto no fim do dia D (hoje, normalmente), dia a dia desde a primeira contagem
@@ -89,7 +109,7 @@ export function saldo(p, movs, M, D) {
 
 // previsão: quantos dias dura com o consumo de hoje
 export function previsao(p, sd, M, hoje, avisoDias) {
-  const cd = M.consumoDia(p, hoje);
+  const cd = M.taxaDia ? M.taxaDia(p, hoje) : M.consumoDia(p, hoje);
   if (!sd) return { cd, estado: 'sem' };
   if (!(cd > 0)) return { cd, estado: 'parado', dias: null };
   const dias = Math.max(0, sd.kg) / cd;

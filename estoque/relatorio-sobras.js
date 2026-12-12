@@ -13,7 +13,7 @@ export function diasEntre(de, ate) {
 }
 
 // sobras = { dia: { lotes: { k: { real, consumo, tratado, sobra, kgcb, por } }, tratador } }
-export function calcRel(sobras, lotes, de, ate, faixa) {
+export function calcRel(sobras, lotes, de, ate, faixa, extra = {}) {
   const dias = diasEntre(de, ate);
   const porLote = lotes.map(lt => {
     const serie = [];
@@ -64,9 +64,28 @@ export function calcRel(sobras, lotes, de, ate, faixa) {
     if (l.abaixo.length) alertas.push({ t: 'baixo', txt: `${l.nome}: ${l.abaixo.length === 1 ? '1 dia' : l.abaixo.length + ' dias'} abaixo de ${f1(faixa.min)}% (${lista(l.abaixo)}).` });
     if (l.erro != null && Math.abs(l.erro) > 5) alertas.push({ t: 'erro', txt: `${l.nome}: erro de carga de ${l.erro > 0 ? '+' : ''}${f1(l.erro)}% (o vagão ${l.erro > 0 ? 'carregou mais' : 'carregou menos'} que a dieta).` });
   }
+  // tratos confirmados no app dos tratadores: conta só a partir do primeiro trato confirmado, e não conta hoje (o dia ainda não acabou)
+  const trs = Object.values(extra.tratos || {}).filter(t => t && !t.cancelado);
+  const tratos = [];
+  if (trs.length && extra.tab) {
+    const inicio = trs.reduce((m, t) => (t.dia < m ? t.dia : m), '9999'), hj = extra.hoje || '';
+    const diasT = dias.filter(d => d >= inicio && (!hj || d < hj));
+    for (const l of extra.tab.lotes) {
+      let conf = 0, esp = 0; const faltas = [];
+      for (const d of diasT) {
+        const c = trs.filter(t => t.dia === d && t.aba === l.aba), n = c.length ? Math.max(...c.map(t => t.n || 1)) : l.tratos || 1;
+        conf += Math.min(c.length, n); esp += n;
+        if (c.length < n) faltas.push({ dia: d, faltam: n - c.length });
+      }
+      const nomeL = l.aba.replace(/^lote\s*/i, 'Lote ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
+      tratos.push({ aba: l.aba, nome: nomeL, conf, esp, faltas });
+      const nf = faltas.reduce((t, f) => t + f.faltam, 0);
+      if (nf) alertas.push({ t: 'falta', txt: `${nomeL}: ${nf === 1 ? '1 trato' : nf + ' tratos'} sem confirmação no app dos tratadores (${lista(faltas.map(f => f.dia))}).` });
+    }
+  }
   if (semNada.length) alertas.push({ t: 'falta', txt: `${semNada.length === 1 ? '1 dia' : semNada.length + ' dias'} sem nenhuma sobra anotada (${lista(semNada)}).` });
   for (const l of porLote) if (l.dias && l.dias < dias.length - semNada.length) alertas.push({ t: 'falta', txt: `${l.nome}: anotado em ${l.dias} de ${dias.length - semNada.length} dias com anotação.` });
-  return { de, ate, dias, faixa, porLote, quem, semNada, alertas };
+  return { de, ate, dias, faixa, porLote, quem, semNada, alertas, tratos };
 }
 
 function carregar(src, global) {
@@ -164,6 +183,11 @@ export async function pdfRel(R) {
   const qs = Object.entries(R.quem).sort((a, b) => b[1].dias - a[1].dias);
   if (!qs.length) { doc.setTextColor(...CINZA); doc.text('Ninguém anotou sobras no período.', M, y); y += 6; }
   for (const [nm, q] of qs) { cabe(6); doc.setTextColor(...TINTA); doc.text(nm, M, y); doc.setTextColor(...CINZA); doc.text(`${q.dias} ${q.dias === 1 ? 'dia' : 'dias'} · ${q.lotes} ${q.lotes === 1 ? 'lote pesado' : 'lotes pesados'}`, M + 50, y); y += 5.5; }
+  if (R.tratos && R.tratos.length) {
+    cabe(30); y += 6; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Tratos confirmados pelos tratadores', M, y); y += 6;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+    for (const t of R.tratos) { cabe(6); doc.setTextColor(...TINTA); doc.text(t.nome, M, y); doc.setTextColor(...(t.conf < t.esp ? VERM : CINZA)); doc.text(`${t.conf} de ${t.esp} confirmados`, M + 70, y); y += 5.5; }
+  }
   const dc = R.dias.length - R.semNada.length;
   cabe(8); doc.setTextColor(...CINZA); doc.setFontSize(9);
   doc.text(`${dc} de ${R.dias.length} dias com sobra anotada.`, M, y + 1);
