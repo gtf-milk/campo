@@ -1,0 +1,99 @@
+// Estoque dos produtos da dieta (app Produção — só o Ivonei).
+// O app desconta todo dia o trato: vacas de cada lote × kg/vaca/dia de cada produto na dieta.
+// As vacas de cada dia vêm das sobras registradas (vacas do trato); se o dia não tem registro, usa o último número conhecido
+// do lote ou o número da aba Trato. Contagem = "quanto tem agora, depois do trato de hoje": o desconto começa no dia seguinte.
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const deIso = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
+export const maisDias = (s, n) => { const d = deIso(s); d.setDate(d.getDate() + n); return iso(d); };
+const num = v => (v === '' || v == null || Number.isNaN(+v) ? null : +v);
+export const normNome = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const SEM_ESTOQUE = /^agua$/; // água não entra no estoque
+
+// produtos da dieta: { id, nome, porLote: { aba: kg/vaca/dia } }
+export function produtosDaDieta(tab) {
+  const m = new Map();
+  for (const l of tab.lotes) for (const i of l.itens) {
+    const id = normNome(i.nome); if (!id || SEM_ESTOQUE.test(id)) continue;
+    const p = m.get(id) || { id, nome: i.nome.trim(), porLote: {} };
+    p.porLote[l.aba] = (p.porLote[l.aba] || 0) + i.kg; m.set(id, p);
+  }
+  return [...m.values()];
+}
+
+// motor de contas: precisa da dieta, das sobras (vacas do trato por dia), dos lotes de sobra e das vacas da aba Trato
+export function motor({ tab, sobras, lotesSob, vacasBase }) {
+  // lote de sobra → lote da dieta
+  const mapa = {}; // aba → [k de sobras]
+  for (const l of tab.lotes) mapa[l.aba] = lotesSob.filter(lt => lt.re.test(l.aba) || lt.re.test(l.dieta || '')).map(lt => lt.k);
+  const diasReg = Object.keys(sobras).sort();
+  const cache = new Map();
+  // último nº de vacas conhecido de um lote de sobra até o dia d
+  function ultimo(k, d) {
+    for (let i = diasReg.length - 1; i >= 0; i--) {
+      if (diasReg[i] > d) continue;
+      const v = num(((sobras[diasReg[i]] || {}).lotes || {})[k]?.consumo);
+      if (v != null) return v;
+    }
+    return null;
+  }
+  // vacas de um lote da dieta no dia d + se veio de registro daquele dia
+  function vacasLote(l, d) {
+    const ks = mapa[l.aba];
+    if (ks.length) {
+      const vs = ks.map(k => ultimo(k, d));
+      if (vs.every(v => v != null)) {
+        const reg = ks.some(k => num(((sobras[d] || {}).lotes || {})[k]?.consumo) != null);
+        return { v: vs.reduce((t, x) => t + x, 0), reg };
+      }
+    }
+    return { v: vacasBase(l), reg: false };
+  }
+  function dia(d) {
+    if (cache.has(d)) return cache.get(d);
+    const lotes = tab.lotes.map(l => ({ l, ...vacasLote(l, d) }));
+    const r = { lotes, reg: lotes.some(x => x.reg) };
+    cache.set(d, r); return r;
+  }
+  function consumoDia(p, d) {
+    if (p.manual != null) return p.manual;
+    if (!p.porLote) return 0;
+    return dia(d).lotes.reduce((t, x) => t + x.v * (p.porLote[x.l.aba] || 0), 0);
+  }
+  return { dia, consumoDia, vacasLote };
+}
+
+// saldo do produto no fim do dia D (hoje, normalmente), dia a dia desde a primeira contagem
+export function saldo(p, movs, M, D) {
+  const ms = movs.filter(m => m.prod === p.id && m.data <= D).sort((a, b) => (a.data + a.em < b.data + b.em ? -1 : 1));
+  const c0 = ms.find(m => m.tipo === 'contagem');
+  if (!c0) return null;
+  let s = 0, desde = c0.data, consumido = 0, entrou = 0, diasReg = 0, diasEst = 0, acabouEm = null, cheio = 0, cheioEm = c0.data;
+  // movimentos do primeiro dia (contagem e o que chegou depois dela)
+  const doDia = d => ms.filter(m => m.data === d);
+  for (const m of doDia(c0.data)) { if (m.tipo === 'contagem') { s = m.kg; desde = m.data; consumido = 0; entrou = 0; diasReg = 0; diasEst = 0; } else if (m.em >= c0.em) { s += m.kg; entrou += m.kg; } else continue; cheio = s; cheioEm = m.data; }
+  for (let d = maisDias(c0.data, 1); d <= D; d = maisDias(d, 1)) {
+    const c = M.consumoDia(p, d); s -= c; consumido += c;
+    if (M.dia(d).reg) diasReg++; else diasEst++;
+    if (s < 0 && !acabouEm) acabouEm = d;
+    for (const m of doDia(d)) {
+      if (m.tipo === 'contagem') { s = m.kg; desde = d; consumido = 0; entrou = 0; diasReg = 0; diasEst = 0; acabouEm = null; }
+      else { s = Math.max(0, s) + m.kg; entrou += m.kg; acabouEm = null; }
+      cheio = s; cheioEm = d;
+    }
+  }
+  // nível do silo: 100% = como ficou depois da última chegada ou contagem
+  const nivel = cheio > 0 ? Math.max(0, Math.min(1, s / cheio)) : 0;
+  return { kg: s, desde, consumido, entrou, diasReg, diasEst, acabouEm, cheio, cheioEm, nivel };
+}
+
+// previsão: quantos dias dura com o consumo de hoje
+export function previsao(p, sd, M, hoje, avisoDias) {
+  const cd = M.consumoDia(p, hoje);
+  if (!sd) return { cd, estado: 'sem' };
+  if (!(cd > 0)) return { cd, estado: 'parado', dias: null };
+  const dias = Math.max(0, sd.kg) / cd;
+  const acaba = maisDias(hoje, Math.floor(dias)); // último dia que ainda dá
+  const estado = sd.kg <= 0 ? 'acabou' : dias <= avisoDias ? 'pedir' : dias <= avisoDias * 2 ? 'atencao' : 'ok';
+  return { cd, dias, acaba, estado, avisar: maisDias(acaba, -avisoDias) };
+}

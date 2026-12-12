@@ -1,5 +1,5 @@
-// Produção diária: guarda o app no celular para abrir sem internet.
-const VERSION = 'prod-20261212-1227';
+// Guarda o app no celular para abrir sem internet (Produção diária ou Trato e Estoque).
+const PRE = 'leite-', VERSION = PRE + '20261212-1230';
 const ARQS = [
 "/campo/producao/",
 "/campo/producao/app.js",
@@ -13,6 +13,7 @@ const ARQS = [
 "/campo/producao/icons/icon-maskable-512.png",
 "/campo/producao/index.html",
 "/campo/producao/manifest.webmanifest",
+"/campo/producao/modo.js",
 "/campo/producao/nuvem.js",
 "/campo/producao/planilha.js",
 "/campo/producao/relatorio-sobras.js",
@@ -25,7 +26,7 @@ const ARQS = [
 "/campo/producao/vendor/xlsx.full.min.js"
 ];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARQS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('prod-') && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => (k.startsWith(PRE) || (PRE === 'leite-' && k.startsWith('prod-'))) && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;

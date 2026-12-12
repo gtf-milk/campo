@@ -242,19 +242,20 @@ input.data::-webkit-date-and-time-value{text-align:left}
 .rel-al li{position:relative;padding-left:18px;font-size:14.5px;line-height:1.35}
 .rel-al li::before{content:"";position:absolute;left:2px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--ink-2)}
 .rel-al li.alto::before,.rel-al li.erro::before{background:#C62828}.rel-al li.baixo::before{background:#D99A1E}.imp-trat svg{width:20px;height:20px}
+nav div.n4 button{font-size:11.5px}
+/* Trato e Estoque: mesmo jeito, cores de galpão (madeira e milho) */
+body.app-trato{--brand:#8A4B22;--brand-dk:#4B2E1A;--brand-soft:#F6EADC}
+body.app-trato header{background:#4B2E1A}
+body.app-trato .chip[aria-pressed=true],body.app-trato .btn.pri{background:#8A4B22;border-color:#8A4B22}
+body.app-trato .tab td.b{color:#8A4B22}
+.aviso-trest{display:flex;gap:12px;align-items:center}.aviso-trest img{width:44px;height:44px;border-radius:11px;flex:none}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header><div class="hd"><img class="logo" src="icons/icon-192.png" alt="" width="42" height="42"><div class="tt"><h1>Produção diária</h1><small id="sub-hd">GTF Milk · controle do Ivonei</small></div><span class="salvo" id="salvo"></span><button class="conta-b" id="conta-b" data-act="conta" data-st="desligado" aria-label="Conta do GTF Milk e banco da fazenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1 .5 7.97V18Z"/></svg><span>Entrar</span></button></div></header>
 <main id="main"></main>
-<nav><div>
-  <button data-v="lancar" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 14h7M8.5 18h4"/></svg>Lançar</button>
-  <button data-v="mes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="1"/><rect x="12" y="8" width="3" height="10" rx="1"/><rect x="17" y="5" width="3" height="13" rx="1"/></svg>Mês</button>
-  <button data-v="trato"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/></svg>Trato</button>
-  <button data-v="estoque"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9.5L12 4l9 5.5V21"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>Estoque</button>
-  <button data-v="planilha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></svg>Planilha</button>
-</div></nav>
-<script type="module" src="app.js?v=20261212-1227"></script>
+<nav><div></div></nav>
+<script type="module" src="app.js?v=20261212-1230"></script>
 </body>
 </html>

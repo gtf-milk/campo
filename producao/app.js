@@ -1,7 +1,10 @@
-// Produção diária — GTF Milk. Sem login, os dados ficam só neste celular (localStorage).
+// Dois apps do mesmo código (modo.js): Produção diária (só leite) e Trato e Estoque (dieta, sobras, relatório e estoque).
+// Os dois usam o mesmo banco e as mesmas chaves, para depois cruzar a produção com as sobras do trato.
+// GTF Milk. Sem login, os dados ficam só neste celular (localStorage).
 // Com o login do GTF Milk, produção, sobras e estoque vão para o banco da fazenda (nuvem.js) e ficam iguais para os líderes com acesso.
 // A planilha do Excel (aba Planilha) tem as mesmas colunas da planilha do Paulo e serve de cópia de segurança.
 import { SEMENTE } from './semente.js';
+import { APP } from './modo.js';
 import { TRATO_PADRAO } from './trato-padrao.js';
 import { calcRel, dm as dmR } from './relatorio-sobras.js';
 import { produtosDaDieta, motor, saldo, previsao, normNome } from './estoque.js';
@@ -52,7 +55,10 @@ const fmt = (v, dec = 0) => (v == null ? '–' : v.toLocaleString('pt-BR', { min
 const temDados = r => r && (NUMS.some(k => n(r[k]) != null) || (r.tratador || '').trim() || (r.ocorrencias || '').trim());
 
 // ---------- estado da tela ----------
-let view = 'lancar', diaSel = hoje(), mesSel = mesDe(hoje()), form = null, outroTrat = false, modo = 'novo', conf = null;
+const TRATO = APP.id === 'trato';
+const NAV = TRATO ? [['estoque', 'Estoque', 'estoque'], ['trato', 'Dieta', 'trato'], ['sobras', 'Sobras', 'cocho'], ['relatorio', 'Relatório', 'grafico']] : [['lancar', 'Lançar', 'lancar'], ['mes', 'Mês', 'mes'], ['planilha', 'Planilha', 'planilha']];
+const K_VIEW = 'prod.view.' + APP.id;
+let view = TRATO ? (NAV.some(x => x[0] === ler(K_VIEW, '')) ? ler(K_VIEW, '') : 'estoque') : 'lancar', diaSel = hoje(), mesSel = mesDe(hoje()), form = null, outroTrat = false, modo = 'novo', conf = null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function toast(t) {
@@ -152,12 +158,19 @@ const ICO = {
   trato: '<path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/>',
   cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   nuvem: '<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1 .5 7.97V18Z"/>',
+  lancar: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10h7M8.5 14h7M8.5 18h4"/>',
+  mes: '<path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="1"/><rect x="12" y="8" width="3" height="10" rx="1"/><rect x="17" y="5" width="3" height="13" rx="1"/>',
+  cocho: '<path d="M2.5 9h19l-2 9.5a1.5 1.5 0 0 1-1.5 1.2H6a1.5 1.5 0 0 1-1.5-1.2Z"/><path d="M5 9c.8-2.6 3.6-4.5 7-4.5s6.2 1.9 7 4.5"/>',
   estoque: '<path d="M3 21V9.5L12 4l9 5.5V21"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/>',
 };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
 const tit = (k, t) => `<h2><span class="ico">${ic(k)}</span><span>${t}</span></h2>`;
 
 // ---------- telas ----------
+function avisoTrest() {
+  if (TRATO || ler('prod.aviso.trest', false)) return '';
+  return `<div class="aviso aviso-trest"><img src="../estoque/icons/icon-192.png" alt=""><span><b>Dieta, sobras e estoque mudaram de app</b><br><small>Agora ficam no app <b>Trato e Estoque</b>. Este fica só para o leite.</small><br><a class="btn amb" style="margin-top:8px;padding:8px 12px;font-size:14px" href="../estoque/">Abrir o Trato e Estoque</a> <button class="hoje-btn" data-act="trest-ok">Entendi</button></span></div>`;
+}
 function telaLancar() {
   const r = form, c = contas(r), a = anterior(diaSel), ex = !!dias[diaSel];
   const dt = deIso(diaSel), eHoje = diaSel === hoje();
@@ -1029,7 +1042,7 @@ const ESTADO_TXT = { desligado: 'Entrar', entrando: 'Entrando', lendo: 'Conectan
 function marcarNuvem() {
   const b = $('#conta-b'); if (!b) return;
   b.dataset.st = nuvem.estado; b.querySelector('span').textContent = ESTADO_TXT[nuvem.estado] || '';
-  const sub = $('#sub-hd'); if (sub) sub.textContent = nuvem.estado === 'ok' ? 'GTF Milk · banco da fazenda' : 'GTF Milk · controle do Ivonei';
+  const sub = $('#sub-hd'); if (sub) sub.textContent = nuvem.estado === 'ok' ? 'GTF Milk · banco da fazenda' : APP.sub;
 }
 const ERRO_LOGIN = { 'auth/invalid-credential': 'E-mail ou senha errados.', 'auth/wrong-password': 'E-mail ou senha errados.', 'auth/user-not-found': 'Esse e-mail não tem conta no GTF Milk.', 'auth/invalid-email': 'E-mail inválido.', 'auth/too-many-requests': 'Muitas tentativas. Espere uns minutos.', 'auth/network-request-failed': 'Sem internet agora. Tente com sinal.', 'auth/user-disabled': 'Essa conta está desativada.' };
 function telaConta() {
@@ -1058,6 +1071,7 @@ function telaConta() {
 }
 async function contaClique(b, d) {
   switch (d.act) {
+    case 'trest-ok': gravar('prod.aviso.trest', true); render(); return true;
     case 'conta': view = 'conta'; ct.msg = ''; render(); scrollTo(0, 0); return true;
     case 'ct-entrar': {
       const em = ($('#ct-email')?.value || '').trim(), se = $('#ct-senha')?.value || '';
@@ -1086,7 +1100,7 @@ let redesenhar = false;
 function recarregar() {
   dias = ler(K_DIAS, {}); sobras = ler(K_SOB, {}); est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
   if (view === 'lancar' && modo === 'salvo') form = null;
-  if (view === 'trato' && sb.form && sb.modo === 'salvo') sb.form = null;
+  if ((view === 'trato' || view === 'sobras') && sb.form && sb.modo === 'salvo') sb.form = null;
   renderSeguro();
 }
 function renderSeguro() {
@@ -1096,10 +1110,15 @@ function renderSeguro() {
 }
 document.addEventListener('focusout', () => setTimeout(() => { if (redesenhar) renderSeguro(); }, 50));
 
+function montarNav() {
+  const nv = $('nav div'); if (!nv) return;
+  nv.innerHTML = NAV.map(([v, t, i]) => `<button data-v="${v}">${ic(i)}${t}</button>`).join('');
+  nv.classList.toggle('n4', NAV.length === 4);
+}
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   if (view === 'lancar' && !form) abrirDia(diaSel);
-  $('#main').innerHTML = view === 'lancar' ? bannerEstoque() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? telaTratoAbas() : view === 'estoque' ? telaEstoque() : view === 'conta' ? telaConta() : telaPlanilha();
+  $('#main').innerHTML = view === 'lancar' ? avisoTrest() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? (TRATO ? bannerEstoque() + telaTrato() : telaTratoAbas()) : view === 'sobras' ? bannerEstoque() + telaSobras() : view === 'relatorio' ? telaRelatorio() : view === 'estoque' ? telaEstoque() : view === 'conta' ? telaConta() : telaPlanilha();
   marcarNuvem();
   marcarEstado();
 }
@@ -1142,8 +1161,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button,[data-abrir]');
   if (!b) return;
   const d = b.dataset;
-  if (view === 'trato' && sbClique(b, d)) return;
-  if (b.closest('nav') && d.v) { view = d.v; if (view === 'lancar') abrirDia(diaSel); if (view === 'estoque') eq = null; render(); scrollTo(0, 0); return; }
+  if ((view === 'trato' || view === 'sobras' || view === 'relatorio') && sbClique(b, d)) return;
+  if (b.closest('nav') && d.v) { view = d.v; if (TRATO) gravar(K_VIEW, view); if (view === 'lancar') abrirDia(diaSel); if (view === 'estoque') eq = null; if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
   if (estClique(b, d)) return;
   if (await contaClique(b, d)) return;
   if (d.abrir) { abrirDia(d.abrir); view = 'lancar'; render(); scrollTo(0, 0); return; }
@@ -1275,7 +1294,8 @@ async function exportar(compartilhar, botao) {
 }
 
 // ---------- início ----------
-if (!Object.keys(dias).length && !ler(K_SEM, false) && !ler('prod.nuvem.on', false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
+if (!TRATO && !Object.keys(dias).length && !ler(K_SEM, false) && !ler('prod.nuvem.on', false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
+montarNav();
 render();
 nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta') renderSeguro(); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

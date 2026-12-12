@@ -11,7 +11,8 @@ const CFG = {
 };
 export const ADMIN = 'gtfmilk.campo@gmail.com';
 const COL = 'producao';
-const K_ON = 'prod.nuvem.on', K_SOMBRA = 'prod.nuvem.sombra';
+import { APP } from './modo.js';
+const K_ON = 'prod.nuvem.on', K_SOMBRA = 'prod.nuvem.sombra.' + APP.id; // cada app guarda o que já mandou
 
 export const REGRA = `    // Caderno de campo: máquinas, manutenções e tarefas futuras
     match /extras/{id} {

@@ -1,0 +1,194 @@
+// Banco da fazenda: produção, sobras e estoque ficam no Firebase do GTF Milk (coleção "producao"),
+// iguais para todos os líderes com "Pode ver produção e estoque" (e o admin). Login = mesma conta do GTF Milk.
+// O app continua funcionando sem internet: grava no celular e o Firebase manda quando volta o sinal.
+const CFG = {
+  apiKey: 'AIzaSyAFFWCUUoewpmMHoxbBMVp9Xgwnqy6Gm3A',
+  authDomain: 'gtf-milk-campo.firebaseapp.com',
+  projectId: 'gtf-milk-campo',
+  storageBucket: 'gtf-milk-campo.firebasestorage.app',
+  messagingSenderId: '391069218990',
+  appId: '1:391069218990:web:2ff3475d712c7f8fc6553f',
+};
+export const ADMIN = 'gtfmilk.campo@gmail.com';
+const COL = 'producao';
+import { APP } from './modo.js';
+const K_ON = 'prod.nuvem.on', K_SOMBRA = 'prod.nuvem.sombra.' + APP.id; // cada app guarda o que já mandou
+
+export const REGRA = `    // Caderno de campo: máquinas, manutenções e tarefas futuras
+    match /extras/{id} {
+      allow read: if request.auth != null && (request.auth.token.email == "gtfmilk.campo@gmail.com" || get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.ativo == true);
+      allow create: if request.auth != null && request.resource.data.autorUid == request.auth.uid && (request.auth.token.email == "gtfmilk.campo@gmail.com" || (request.resource.data.tipo != "maquina" && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.ativo == true));
+      allow update, delete: if request.auth != null && (request.auth.token.email == "gtfmilk.campo@gmail.com" || resource.data.autorUid == request.auth.uid);
+    }
+    // App Produção: leite, sobras e estoque (admin e líderes com "Pode ver produção e estoque")
+    match /producao/{id} {
+      allow read, write: if request.auth != null && (request.auth.token.email == "gtfmilk.campo@gmail.com" || (get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.ativo == true && get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.podeProducao == true));
+    }
+`;
+
+// o que vai para o banco: chave do celular → documentos
+const MAPAS = { 'prod.dias.v1': 'dia_', 'prod.sobras.v1': 'sob_' };
+const DOCS = { 'prod.sobras.faixa': 'cfg_faixa', 'prod.tratadores': 'cfg_trat', 'prod.trato.vacas': 'cfg_vacas' };
+const K_EST = 'prod.estoque.v1';
+export const CHAVES = [...Object.keys(MAPAS), ...Object.keys(DOCS), K_EST];
+
+const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const gravarLocal = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const limpo = v => JSON.parse(JSON.stringify(v ?? null)); // tira undefined (o Firebase não aceita)
+function estavel(v) { // JSON com as chaves em ordem (o Firebase devolve os campos em outra ordem)
+  if (Array.isArray(v)) return '[' + v.map(estavel).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + estavel(v[k])).join(',') + '}';
+  return JSON.stringify(v);
+}
+const enc = s => encodeURIComponent(s).replace(/\./g, '%2E');
+const dec = s => decodeURIComponent(s);
+
+function achatar(k, v) {
+  const o = {};
+  if (MAPAS[k]) for (const [id, x] of Object.entries(v || {})) o[MAPAS[k] + id] = x;
+  else if (DOCS[k]) { if (v != null) o[DOCS[k]] = { v }; }
+  else if (k === K_EST && v) {
+    for (const [id, p] of Object.entries(v.produtos || {})) o['ep_' + enc(id)] = { id, ...p };
+    for (const m of v.movs || []) o['em_' + m.id] = m;
+    o.ecfg = { aviso: v.aviso ?? 3, avOutro: !!v.avOutro };
+  }
+  for (const id in o) o[id] = limpo(o[id]);
+  return o;
+}
+function montar(k, docs) { // docs: { docId: dado }
+  if (MAPAS[k]) { const v = {}; for (const [id, x] of Object.entries(docs)) v[id.slice(MAPAS[k].length)] = x; return v; }
+  if (DOCS[k]) { const x = docs[DOCS[k]]; return x ? x.v : null; }
+  const v = { produtos: {}, movs: [], aviso: 3 };
+  for (const [id, x] of Object.entries(docs)) {
+    if (id.startsWith('ep_')) { const { id: pid, ...p } = x; v.produtos[pid || dec(id.slice(3))] = p; }
+    else if (id.startsWith('em_')) v.movs.push(x);
+    else if (id === 'ecfg') { v.aviso = x.aviso ?? 3; v.avOutro = !!x.avOutro; }
+  }
+  v.movs.sort((a, b) => (a.em < b.em ? -1 : 1));
+  return v;
+}
+const dono = id => (id.startsWith('dia_') ? 'prod.dias.v1' : id.startsWith('sob_') ? 'prod.sobras.v1' : id.startsWith('ep_') || id.startsWith('em_') || id === 'ecfg' ? K_EST : Object.keys(DOCS).find(k => DOCS[k] === id));
+
+export const nuvem = { estado: ler(K_ON, false) ? 'entrando' : 'desligado', email: '', erro: '', ultimo: null };
+let FB = null, auth = null, db = null, parar = null, sombra = ler(K_SOMBRA, {}), aoMudar = () => {}, aoEstado = () => {}, juntou = false;
+const salvarSombra = () => gravarLocal(K_SOMBRA, sombra);
+const status = (e, extra = {}) => { Object.assign(nuvem, { estado: e }, extra); aoEstado(); };
+
+async function carregarFB() {
+  if (FB) return FB;
+  FB = await import('./vendor/firebase.js');
+  const app = FB.initializeApp(CFG);
+  auth = FB.initializeAuth(app, { persistence: [FB.indexedDBLocalPersistence, FB.browserLocalPersistence] });
+  try { db = FB.initializeFirestore(app, { localCache: FB.persistentLocalCache({ tabManager: FB.persistentMultipleTabManager() }) }); }
+  catch { db = FB.initializeFirestore(app, { localCache: FB.memoryLocalCache() }); }
+  FB.onAuthStateChanged(auth, u => {
+    if (parar) { parar(); parar = null; }
+    if (!u) { status(ler(K_ON, false) ? 'saiu' : 'desligado', { email: '' }); return; }
+    gravarLocal(K_ON, true);
+    status('lendo', { email: u.email || '' });
+    ouvir();
+  });
+  return FB;
+}
+// escuta a coleção; se o banco recusar (regra ainda não publicada), tenta de novo de tempos em tempos
+let tentar = 0;
+function ouvir() {
+  if (parar) { parar(); parar = null; }
+  clearTimeout(tentar); juntou = false;
+  parar = FB.onSnapshot(FB.collection(db, COL), { includeMetadataChanges: true }, snap => receber(snap), err => {
+    console.warn('producao', err && err.code); parar = null;
+    status(err && err.code === 'permission-denied' ? 'sem-permissao' : 'erro', { erro: (err && err.code) || '' });
+    tentar = setTimeout(() => { if (auth && auth.currentUser) ouvir(); }, 45000);
+  });
+}
+export function nuvemTentarDeNovo() { if (auth && auth.currentUser && (nuvem.estado === 'sem-permissao' || nuvem.estado === 'erro')) { status('lendo'); ouvir(); } }
+
+export function nuvemIniciar(mudou, estadoMudou) {
+  aoMudar = mudou; aoEstado = estadoMudou;
+  if (ler(K_ON, false)) carregarFB().catch(e => { console.warn(e); status('erro', { erro: 'sem-internet' }); });
+}
+export async function entrar(email, senha) {
+  await carregarFB();
+  status('entrando');
+  try { await FB.signInWithEmailAndPassword(auth, email.trim(), senha); }
+  catch (e) { const c = (e && e.code) || ''; status('desligado', { erro: c }); throw e; }
+}
+export async function sair() { if (!FB) return; if (parar) { parar(); parar = null; } gravarLocal(K_ON, false); await FB.signOut(auth); sombra = {}; salvarSombra(); status('desligado', { email: '' }); }
+export async function esqueci(email) { await carregarFB(); await FB.sendPasswordResetEmail(auth, email.trim()); }
+
+// celular → banco: só o que mudou desde a última vez
+export function nuvemEnviar(k, v) {
+  if (!db || !CHAVES.includes(k) || !juntou || (nuvem.estado !== 'ok' && nuvem.estado !== 'lendo')) return;
+  const novo = achatar(k, v), ops = [];
+  for (const [id, x] of Object.entries(novo)) { const j = estavel(x); if (sombra[id] !== j) { ops.push(['set', id, x]); sombra[id] = j; } }
+  for (const id of Object.keys(sombra)) if (dono(id) === k && !(id in novo)) { ops.push(['del', id]); delete sombra[id]; }
+  if (!ops.length) return;
+  salvarSombra(); escrever(ops);
+}
+function escrever(ops) {
+  for (let i = 0; i < ops.length; i += 400) {
+    const b = FB.writeBatch(db);
+    for (const [t, id, x] of ops.slice(i, i + 400)) {
+      const r = FB.doc(db, COL, id);
+      if (t === 'set') b.set(r, { k: dono(id), d: x, por: nuvem.email, em: FB.serverTimestamp() }); else b.delete(r);
+    }
+    b.commit().catch(e => { console.warn('gravar', e && e.code); if (e && e.code === 'permission-denied') status('sem-permissao', { erro: e.code }); });
+  }
+}
+
+// banco → celular
+function receber(snap) {
+  const remoto = {};
+  snap.forEach(d => { const x = d.data(); if (x && 'd' in x) remoto[d.id] = x.d; });
+  if (!juntou) {
+    if (snap.metadata && snap.metadata.fromCache) { status('lendo'); return; } // espera a resposta do servidor antes de juntar
+    juntar(remoto); juntou = true;
+  } else aplicar(remoto);
+  status('ok', { ultimo: new Date().toISOString(), erro: '' });
+}
+// primeira vez neste aparelho (ou depois de ficar sem sinal): junta o que tem no celular com o que tem no banco
+function juntar(remoto) {
+  const ops = []; let mudou = false;
+  for (const k of CHAVES) {
+    const local = achatar(k, ler(k, null)), res = {};
+    const ids = new Set([...Object.keys(local), ...Object.keys(remoto).filter(id => dono(id) === k)]);
+    for (const id of ids) {
+      const l = local[id], r = remoto[id], jl = l === undefined ? null : estavel(l), jr = r === undefined ? null : estavel(r), base = sombra[id] ?? null;
+      if (jl === jr) { if (r !== undefined) res[id] = r; continue; }
+      if (r === undefined) { // só no celular
+        if (base !== null && base === jl) continue; // já esteve no banco e alguém apagou
+        res[id] = l; ops.push(['set', id, l]);
+      } else if (l === undefined) { // só no banco
+        if (base !== null && base === jr) { ops.push(['del', id]); continue; } // apagado aqui sem sinal
+        res[id] = r;
+      } else if (base === null || base === jl) res[id] = r; // primeira vez neste aparelho, ou só o banco mudou: fica o do banco
+      else { res[id] = l; ops.push(['set', id, l]); } // mudou aqui sem sinal: fica o do celular
+    }
+    const v = montar(k, res);
+    if (estavel(v) !== estavel(ler(k, null)) && (v != null || ler(k, null) != null)) { gravarLocal(k, v); mudou = true; }
+  }
+  sombra = {}; for (const [id, x] of Object.entries(remoto)) sombra[id] = estavel(x);
+  for (const [t, id, x] of ops) { if (t === 'set') sombra[id] = estavel(x); else delete sombra[id]; }
+  salvarSombra();
+  if (ops.length) escrever(ops);
+  if (mudou) aoMudar();
+}
+// depois de juntar: o que mudou no banco (por outro líder) vem para o celular
+function aplicar(remoto) {
+  const porK = {}; let mudou = false;
+  const ids = new Set([...Object.keys(remoto), ...Object.keys(sombra)]);
+  for (const id of ids) {
+    const r = remoto[id], jr = r === undefined ? null : estavel(r);
+    if ((sombra[id] ?? null) === jr) continue;
+    const k = dono(id); if (!k) continue;
+    (porK[k] = porK[k] || []).push([id, r]);
+    if (jr === null) delete sombra[id]; else sombra[id] = jr;
+  }
+  for (const [k, lista] of Object.entries(porK)) {
+    const local = achatar(k, ler(k, null));
+    for (const [id, r] of lista) { if (r === undefined) delete local[id]; else local[id] = r; }
+    gravarLocal(k, montar(k, local)); mudou = true;
+  }
+  salvarSombra();
+  if (mudou) aoMudar();
+}
