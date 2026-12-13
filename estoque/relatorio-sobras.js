@@ -116,7 +116,7 @@ export async function pdfRel(R) {
   doc.text('Relatório de sobras', M, 14);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
   doc.text(`GTF Milk  ·  ${dm(R.de)} a ${dm(R.ate)}/${R.ate.slice(0, 4)}  ·  faixa boa: ${f1(R.faixa.min)}% a ${f1(R.faixa.max)}%`, M, 22);
-  doc.setFontSize(8.5); doc.text(`Gerado em ${new Date().toLocaleDateString('pt-BR')} pelo app Produção diária`, W - M, 22, { align: 'right' });
+  doc.setFontSize(8.5); doc.text(`Gerado em ${new Date().toLocaleDateString('pt-BR')} pelo app ${R.app || 'Produção diária'}`, W - M, 22, { align: 'right' });
   y = 40;
   // tabela por lote
   doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Resumo por lote', M, y); y += 5;
@@ -187,6 +187,25 @@ export async function pdfRel(R) {
     cabe(30); y += 6; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Tratos confirmados pelos tratadores', M, y); y += 6;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
     for (const t of R.tratos) { cabe(6); doc.setTextColor(...TINTA); doc.text(t.nome, M, y); doc.setTextColor(...(t.conf < t.esp ? VERM : CINZA)); doc.text(`${t.conf} de ${t.esp} confirmados`, M + 70, y); y += 5.5; }
+  }
+  // baixas do estoque fora do trato (estragou, bezerras, outro)
+  if (R.baixas) {
+    cabe(30); y += 6; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Baixas do estoque (fora do trato)', M, y); y += 6;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+    if (!R.baixas.itens.length) { doc.setTextColor(...CINZA); doc.text('Nenhuma baixa no período.', M, y); y += 6; }
+    const corM = mt => mt === 'estragou' ? VERM : mt === 'bezerras' ? AMB : CINZA;
+    for (const g of R.baixas.grupos) {
+      cabe(6); doc.setTextColor(...TINTA); doc.text(g.prod, M, y); doc.setTextColor(...corM(g.mot)); doc.setFont('helvetica', 'bold');
+      doc.text(g.motivo + (g.vezes > 1 ? ` (${g.vezes}x)` : ''), M + 62, y); doc.setFont('helvetica', 'normal'); doc.setTextColor(...TINTA); doc.text(g.qtd, W - M, y, { align: 'right' }); y += 5.5;
+    }
+    if (R.baixas.itens.length) {
+      y += 2; doc.setFontSize(8.5);
+      for (const i of R.baixas.itens) {
+        const ls = doc.splitTextToSize(`${dm(i.data)}  ${i.prod}: ${i.motivo}, ${i.qtd}${i.obs ? ' · ' + i.obs : ''}`, W - 2 * M); cabe(ls.length * 4 + 1);
+        doc.setTextColor(...CINZA); doc.text(ls, M, y); y += ls.length * 4 + 0.6;
+      }
+      doc.setFontSize(10);
+    }
   }
   const dc = R.dias.length - R.semNada.length;
   cabe(8); doc.setTextColor(...CINZA); doc.setFontSize(9);

@@ -88,32 +88,35 @@ export function saldo(p, movs, M, D) {
   const ms = movs.filter(m => m.prod === p.id && m.data <= D).sort((a, b) => (a.data + a.em < b.data + b.em ? -1 : 1));
   const c0 = ms.find(m => m.tipo === 'contagem');
   if (!c0) return null;
-  let s = 0, desde = c0.data, consumido = 0, entrou = 0, diasReg = 0, diasEst = 0, acabouEm = null, cheio = 0, cheioEm = c0.data;
+  let s = 0, desde = c0.data, consumido = 0, entrou = 0, diasReg = 0, diasEst = 0, acabouEm = null, cheio = 0, cheioEm = c0.data, saiu = {};
+  // baixa fora do trato (estragou, bezerras, outro): sai do estoque, mas não muda o 100% do silo
+  const baixa = (m, d) => { s -= m.kg; saiu[m.motivo || 'outro'] = (saiu[m.motivo || 'outro'] || 0) + m.kg; if (s < 0 && !acabouEm) acabouEm = d; };
   // movimentos do primeiro dia (contagem e o que chegou depois dela)
   const doDia = d => ms.filter(m => m.data === d);
-  for (const m of doDia(c0.data)) { if (m.tipo === 'contagem') { s = m.kg; desde = m.data; consumido = 0; entrou = 0; diasReg = 0; diasEst = 0; } else if (m.em >= c0.em) { s += m.kg; entrou += m.kg; } else continue; cheio = s; cheioEm = m.data; }
+  for (const m of doDia(c0.data)) { if (m.tipo === 'contagem') { s = m.kg; desde = m.data; consumido = 0; entrou = 0; diasReg = 0; diasEst = 0; saiu = {}; } else if (m.em >= c0.em) { if (m.tipo === 'baixa') { baixa(m, m.data); continue; } s += m.kg; entrou += m.kg; } else continue; cheio = s; cheioEm = m.data; }
   for (let d = maisDias(c0.data, 1); d <= D; d = maisDias(d, 1)) {
     const c = M.consumoDia(p, d); s -= c; consumido += c;
     if (M.dia(d).reg) diasReg++; else diasEst++;
     if (s < 0 && !acabouEm) acabouEm = d;
     for (const m of doDia(d)) {
-      if (m.tipo === 'contagem') { s = m.kg; desde = d; consumido = 0; entrou = 0; diasReg = 0; diasEst = 0; acabouEm = null; }
+      if (m.tipo === 'contagem') { s = m.kg; desde = d; consumido = 0; entrou = 0; diasReg = 0; diasEst = 0; acabouEm = null; saiu = {}; }
+      else if (m.tipo === 'baixa') { baixa(m, d); continue; }
       else { s = Math.max(0, s) + m.kg; entrou += m.kg; acabouEm = null; }
       cheio = s; cheioEm = d;
     }
   }
   // nível do silo: 100% = como ficou depois da última chegada ou contagem
   const nivel = cheio > 0 ? Math.max(0, Math.min(1, s / cheio)) : 0;
-  return { kg: s, desde, consumido, entrou, diasReg, diasEst, acabouEm, cheio, cheioEm, nivel };
+  return { kg: s, desde, consumido, entrou, saiu, diasReg, diasEst, acabouEm, cheio, cheioEm, nivel };
 }
 
-// previsão: quantos dias dura com o consumo de hoje
-export function previsao(p, sd, M, hoje, avisoDias) {
-  const cd = M.taxaDia ? M.taxaDia(p, hoje) : M.consumoDia(p, hoje);
+// previsão: quantos dias dura com o consumo de hoje (+ extra: média do que foi para as bezerras)
+export function previsao(p, sd, M, hoje, avisoDias, extra = 0) {
+  const cd = (M.taxaDia ? M.taxaDia(p, hoje) : M.consumoDia(p, hoje)) + (extra || 0);
   if (!sd) return { cd, estado: 'sem' };
   if (!(cd > 0)) return { cd, estado: 'parado', dias: null };
   const dias = Math.max(0, sd.kg) / cd;
   const acaba = maisDias(hoje, Math.floor(dias)); // último dia que ainda dá
   const estado = sd.kg <= 0 ? 'acabou' : dias <= avisoDias ? 'pedir' : dias <= avisoDias * 2 ? 'atencao' : 'ok';
-  return { cd, dias, acaba, estado, avisar: maisDias(acaba, -avisoDias) };
+  return { cd, bz: extra || 0, dias, acaba, estado, avisar: maisDias(acaba, -avisoDias) };
 }

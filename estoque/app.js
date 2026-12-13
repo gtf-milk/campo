@@ -730,7 +730,7 @@ function barrasSvg(l, R) {
 }
 function telaRelatorio() {
   const [de, ate] = relPeriodo(), fx = faixa(), R = calcRel(sobras, LOTES_SOB, de, ate, fx, { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
-  const temDados = R.porLote.some(l => l.dias);
+  const temDados = R.porLote.some(l => l.dias), BX = APP.id === 'trato' ? baixasPeriodo(de, ate) : { itens: [], grupos: [] };
   const chip = (v, t) => `<button class="chip" data-relper="${v}" aria-pressed="${rel.per === v}">${t}</button>`;
   const qs = Object.entries(R.quem).sort((a, b) => b[1].dias - a[1].dias);
   return `
@@ -761,13 +761,20 @@ function telaRelatorio() {
     ${qs.map(([nm, q]) => `<tr><td>${esc(nm)}</td><td>${q.dias}</td><td>${q.lotes}</td></tr>`).join('')}</tbody></table>
     ${R.semNada.length ? `<p class="dica">Sem anotação: ${R.semNada.map(dmR).join(', ')}</p>` : ''}
   </section>`}
+  ${APP.id === 'trato' ? `<section class="card">${tit('estoque', 'Baixas do estoque')}
+    ${BX.itens.length ? `<table class="tab"><thead><tr><th>Produto</th><th>Motivo</th><th>Quanto</th></tr></thead><tbody>
+    ${BX.grupos.map(g => `<tr><td>${esc(g.prod)}</td><td><span class="bx ${g.mot === 'estragou' ? 'estr' : g.mot === 'bezerras' ? 'bez' : ''}">${esc(g.motivo)}</span>${g.vezes > 1 ? ` <small class="mut">${g.vezes}×</small>` : ''}</td><td class="b">${esc(g.qtd)}</td></tr>`).join('')}</tbody></table>
+    <ul class="est-movs rel-bx">${BX.itens.map(i => `<li><span>${dmR(i.data)}</span><span>${esc(i.prod)} · <span class="bx ${i.mot === 'estragou' ? 'estr' : i.mot === 'bezerras' ? 'bez' : ''}">${esc(i.motivo)}</span> <b>${esc(i.qtd)}</b>${i.obs ? ` · ${esc(i.obs)}` : ''}</span></li>`).join('')}</ul>` : `<p class="dica" style="margin:0">Nenhuma baixa fora do trato nesse período.</p>`}
+    <p class="dica">O que estragou, foi para as bezerras ou saiu por outro motivo. Para dar baixa: Estoque → toque no produto → Dar baixa.</p>
+  </section>` : ''}
   <section class="card">${tit('planilha', 'Mandar o relatório')}
-    <p class="dica" style="margin:0 0 10px">PDF com o resumo por lote, o gráfico de cada dia, os pontos de atenção e quem anotou. Bom para mandar ao Paulo.</p>
-    <div class="row">${navigator.canShare ? `<button class="btn pri" data-act="rel-share" ${temDados ? '' : 'disabled'}>Enviar PDF</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="rel-baixar" ${temDados ? '' : 'disabled'}>Baixar PDF</button></div>
+    <p class="dica" style="margin:0 0 10px">PDF com o resumo por lote, o gráfico de cada dia, os pontos de atenção, quem anotou${APP.id === 'trato' ? ' e as baixas do estoque' : ''}. Bom para mandar ao Paulo.</p>
+    <div class="row">${navigator.canShare ? `<button class="btn pri" data-act="rel-share" ${temDados || BX.itens.length ? '' : 'disabled'}>Enviar PDF</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="rel-baixar" ${temDados || BX.itens.length ? '' : 'disabled'}>Baixar PDF</button></div>
   </section>`;
 }
 async function relPdf(compartilhar, botao) {
   const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa(), { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
+  R.app = APP.nome; if (APP.id === 'trato') R.baixas = baixasPeriodo(de, ate);
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
   try {
     const { pdfRel } = await import('./relatorio-sobras.js');
@@ -818,7 +825,34 @@ function emUn(kg, u) { // "34 sacos" quando o produto é contado em saco ou outr
 const ddmm = s => { const d = deIso(s); return `${d.getDate()}/${pad(d.getMonth() + 1)}`; };
 function situacao() {
   const M = motorEst(), h = hoje(), av = est.aviso || 3;
-  return listaProdutos().map(p => { const sd = saldo(p, est.movs, M, h), pv = previsao(p, sd, M, h, av); return { p, sd, pv }; });
+  return listaProdutos().map(p => { const sd = saldo(p, est.movs, M, h), pv = previsao(p, sd, M, h, av, bezerrasDia(p.id, h)); return { p, sd, pv }; });
+}
+// ---- baixas fora do trato: estragou, foi para as bezerras, outro motivo ----
+const MOTIVOS_BX = [['estragou', 'Estragou'], ['bezerras', 'Foi para as bezerras'], ['outro', 'Outro']];
+const MOT_CURTO = { estragou: 'Estragou', bezerras: 'Bezerras' };
+const motivoTxt = m => m.motivo === 'outro' ? (m.motivoTxt || 'Outro motivo') : MOT_CURTO[m.motivo] || 'Baixa';
+function unTxt(q, u) { // "3 bolas", "2 sacos"; kg e t ficam em kg/t
+  if (!u || !porUnidade(u) || q == null) return '';
+  const nm = u.t === 'saco' ? ['saco', 'sacos'] : u.t === 'bola' ? ['bola', 'bolas'] : [u.nome || 'un.', u.nome || 'un.'];
+  return `${q.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${q === 1 ? nm[0] : nm[1]}`;
+}
+const qtdTxt = m => { const t = unTxt(m.qtd, m.un); return t ? `${t} (${kgTxt(m.kg)})` : kgTxt(m.kg); };
+const BZ_DIAS = 14; // o que foi para as bezerras nos últimos 14 dias entra na previsão (média por dia)
+const bezerrasDia = (id, h) => { const ini = maisDias(h, -BZ_DIAS); return est.movs.filter(m => m.prod === id && m.tipo === 'baixa' && m.motivo === 'bezerras' && m.data > ini && m.data <= h).reduce((t, m) => t + m.kg, 0) / BZ_DIAS; };
+function baixasPeriodo(de, ate) {
+  const P = listaProdutos(), nomeP = id => (P.find(p => p.id === id) || {}).nome || id;
+  const itens = est.movs.filter(m => m.tipo === 'baixa' && m.data >= de && m.data <= ate).sort((a, b) => (a.data + a.em < b.data + b.em ? -1 : 1))
+    .map(m => ({ data: m.data, prod: nomeP(m.prod), motivo: motivoTxt(m), mot: m.motivo, qtd: qtdTxt(m), kg: m.kg, obs: m.obs || '' , _q: m.qtd, _u: m.un }));
+  const g = new Map();
+  for (const i of itens) {
+    const k = i.prod + '|' + i.motivo, x = g.get(k) || { prod: i.prod, motivo: i.motivo, mot: i.mot, kg: 0, vezes: 0, q: 0, u: i._u, mesmaUn: true };
+    x.kg += i.kg; x.vezes++; x.q += i._q || 0;
+    if (!i._u || !x.u || i._u.t !== x.u.t || n(i._u.kg) !== n(x.u.kg)) x.mesmaUn = false;
+    g.set(k, x);
+  }
+  const grupos = [...g.values()].map(x => { const t = x.mesmaUn ? unTxt(x.q, x.u) : ''; return { prod: x.prod, motivo: x.motivo, mot: x.mot, vezes: x.vezes, kg: x.kg, qtd: t ? `${t} (${kgTxt(x.kg)})` : kgTxt(x.kg) }; })
+    .sort((a, b) => a.prod.localeCompare(b.prod) || a.motivo.localeCompare(b.motivo));
+  return { itens: itens.map(({ _q, _u, ...r }) => r), grupos };
 }
 const ORDEM = { acabou: 0, pedir: 1, atencao: 2, ok: 3, parado: 4, sem: 5 };
 const PILL = { acabou: ['ruim', 'Acabou'], pedir: ['ruim', 'Pedir já'], atencao: ['atencao', 'Atenção'], ok: ['bom', 'OK'], parado: ['neutro', 'Sem consumo'], sem: ['neutro', 'Sem estoque'] };
@@ -868,7 +902,9 @@ function eqErro(f) {
     for (const [id, r] of Object.entries(f.linhas)) if (n(sbNum(r.q)) != null) { const u = r.un; if (porUnidade(u) && !(n(u.kg) > 0)) return `Diga quantos kg tem cada ${u.t === 'saco' ? 'saco' : u.t === 'bola' ? 'bola' : 'unidade'} (${f.nomes[id]}).`; if (u.t === 'outro' && !(u.nome || '').trim()) return `Escreva qual é a outra unidade (${f.nomes[id]}).`; }
     if (!Object.values(f.linhas).some(r => n(sbNum(r.q)) != null)) return 'Escreva quanto tem de pelo menos um produto.';
   } else {
-    const q = n(sbNum(f.q)); if (q == null || q < 0 || (f.tipo === 'chegou' && q === 0)) return f.tipo === 'chegou' ? 'Escreva quanto chegou.' : 'Escreva quanto tem.';
+    if (f.tipo === 'baixa' && !f.motivo) return 'Escolha por que saiu.';
+    if (f.tipo === 'baixa' && f.motivo === 'outro' && !(f.motivoTxt || '').trim()) return 'Escreva qual foi o outro motivo.';
+    const q = n(sbNum(f.q)); if (q == null || q < 0 || ((f.tipo === 'chegou' || f.tipo === 'baixa') && q === 0)) return f.tipo === 'chegou' ? 'Escreva quanto chegou.' : f.tipo === 'baixa' ? 'Escreva quanto saiu.' : 'Escreva quanto tem.';
     if (porUnidade(f.un) && !(n(f.un.kg) > 0)) return `Diga quantos kg tem cada ${f.un.t === 'saco' ? 'saco' : f.un.t === 'bola' ? 'bola' : 'unidade'}.`;
     if (f.un.t === 'outro' && !(f.un.nome || '').trim()) return 'Escreva qual é a outra unidade.';
   }
@@ -878,14 +914,20 @@ function eqErro(f) {
 }
 function eqHtml() {
   const f = eq, P = listaProdutos(), nomeP = id => (P.find(p => p.id === id) || {}).nome || '';
-  const tit2 = f.tipo === 'chegou' ? `Chegou ${esc(nomeP(f.prod))}` : f.tipo === 'contar' ? `Contar ${esc(nomeP(f.prod))}` : f.tipo === 'todos' ? 'Contar o estoque de todos' : 'Outro produto (fora da dieta)';
+  const tit2 = f.tipo === 'chegou' ? `Chegou ${esc(nomeP(f.prod))}` : f.tipo === 'baixa' ? `Baixa de ${esc(nomeP(f.prod))}` : f.tipo === 'contar' ? `Contar ${esc(nomeP(f.prod))}` : f.tipo === 'todos' ? 'Contar o estoque de todos' : 'Outro produto (fora da dieta)';
   if (f.conf) {
     const d = eqData(f);
     let corpo = '';
     if (f.tipo === 'todos') corpo = `<ul class="conf-l">${Object.entries(f.linhas).filter(([, r]) => n(sbNum(r.q)) != null).map(([id, r]) => `<li><span>${esc(f.nomes[id])}</span><b>${kgTxt(n(sbNum(r.q)) * fatorUn(r.un))}</b></li>`).join('')}</ul>`;
+    else if (f.tipo === 'baixa') {
+      const kg = n(sbNum(f.q)) * fatorUn(f.un), p = P.find(x => x.id === f.prod), sd = p ? saldo(p, est.movs, motorEst(), d) : null;
+      corpo = `<ul class="conf-l"><li><span>Motivo</span><b>${esc(motivoTxt(f))}</b></li><li><span>Saiu</span><b>${kgTxt(kg)}${emUn(kg, f.un)}</b></li>${f.obs ? `<li><span>Obs.</span><b>${esc(f.obs)}</b></li>` : ''}</ul>
+      ${sd && kg > Math.max(0, sd.kg) + 0.5 ? `<div class="aviso" style="margin:-4px 0 12px">Pela conta do app só tem ${kgTxt(Math.max(0, sd.kg))}. Se tiver mais, depois faça uma contagem.</div>` : ''}
+      <p class="dica" style="margin:-6px 0 12px">Sai do estoque nesse dia e fica no histórico como <b>${esc(motivoTxt(f))}</b>. Não conta como trato.</p>`;
+    }
     else { const kg = n(sbNum(f.q)) * fatorUn(f.un); corpo = `<ul class="conf-l"><li><span>${f.tipo === 'chegou' ? 'Chegou' : 'Tem agora'}</span><b>${kgTxt(kg)}${emUn(kg, f.un)}</b></li>${f.tipo === 'novo' ? `<li><span>Gasta por dia</span><b>${f.temCons ? kgTxt(n(sbNum(f.manual))) : 'não sei'}</b></li>` : ''}${f.obs ? `<li><span>Obs.</span><b>${esc(f.obs)}</b></li>` : ''}</ul>`; }
     return `<div class="card conf" id="conf"><p class="conf-t">${tit2} · ${ddmm(d)}${d === hoje() ? ' (hoje)' : ''}</p>${corpo}
-      ${f.tipo !== 'chegou' ? `<p class="dica" style="margin:-6px 0 12px">É o que tem ${d === hoje() ? 'agora' : 'no fim desse dia'}, depois do trato. O app desconta o trato a partir do dia seguinte.</p>` : ''}
+      ${f.tipo !== 'chegou' && f.tipo !== 'baixa' ? `<p class="dica" style="margin:-6px 0 12px">É o que tem ${d === hoje() ? 'agora' : 'no fim desse dia'}, depois do trato. O app desconta o trato a partir do dia seguinte.</p>` : ''}
       <div class="row"><button class="btn lin" data-act="eq-voltar">Voltar</button><button class="btn pri" data-act="eq-ok">Confirmar</button></div></div>`;
   }
   let campos = '';
@@ -898,7 +940,10 @@ function eqHtml() {
     campos = `${f.tipo === 'novo' ? `<div class="f"><label for="eq-nome">Nome do produto</label><input class="txt" id="eq-nome" maxlength="40" value="${esc(f.nome || '')}" placeholder="Ex.: Sal mineral das secas"></div>
       <div class="f" style="margin-top:12px"><label>Quanto gasta por dia?</label><div class="chips"><button class="chip" data-ecns="1" aria-pressed="${!!f.temCons}">Sei quanto gasta</button><button class="chip" data-ecns="0" aria-pressed="${!f.temCons}">Não sei</button></div>
       ${f.temCons ? `<div class="unid" style="margin-top:8px;max-width:220px"><input class="num" id="eq-manual" inputmode="decimal" value="${esc(f.manual || '')}" placeholder="kg por dia"><span>kg/dia</span></div>` : `<p class="dica">Sem o gasto por dia, o app só guarda o estoque, sem avisar quando acaba.</p>`}</div>
-      <label class="mut" style="font-weight:700;display:block;margin-top:14px">Quanto tem agora</label>` : `<label class="mut" style="font-weight:700;display:block">${f.tipo === 'chegou' ? 'Quanto chegou' : 'Quanto tem agora, depois do trato'}</label>`}
+      <label class="mut" style="font-weight:700;display:block;margin-top:14px">Quanto tem agora</label>` : f.tipo === 'baixa' ? `<label class="mut" style="font-weight:700;display:block">Por que saiu?</label>
+      <div class="chips" style="margin-top:6px">${MOTIVOS_BX.map(([v, t]) => `<button class="chip" data-emot="${v}" aria-pressed="${f.motivo === v}">${t}</button>`).join('')}</div>
+      ${f.motivo === 'outro' ? `<div class="f" style="margin-top:10px"><label for="eq-mot">Outro: qual motivo?</label><input class="txt" id="eq-mot" maxlength="60" value="${esc(f.motivoTxt || '')}" placeholder="Ex.: foi para as novilhas"></div>` : ''}
+      <label class="mut" style="font-weight:700;display:block;margin-top:14px">Quanto saiu</label>` : `<label class="mut" style="font-weight:700;display:block">${f.tipo === 'chegou' ? 'Quanto chegou' : 'Quanto tem agora, depois do trato'}</label>`}
       <div class="unid" style="margin-top:6px;max-width:240px"><input class="num" id="eq-q" inputmode="decimal" autocomplete="off" value="${esc(f.q || '')}"><span>${f.un.t === 'outro' ? esc(f.un.nome || 'un.') : UN_NOME[f.un.t]}</span></div>
       <div style="margin-top:10px">${unChips(f.un)}</div>
       <label class="mut" style="font-weight:700;display:block;margin-top:14px">Dia</label><div style="margin-top:6px">${dataChips(f)}</div>
@@ -956,9 +1001,9 @@ function telaEstoque() {
     ${(() => { const x = S.find(y => y.p.id === estAberto); if (!x) return `<p class="dica" style="margin:10px 0 0">Toque num silo para ver, registrar o que chegou ou contar.</p>`; const u = unDe(x.p.id), [cls, txt] = PILL[x.pv.estado]; return `<div class="est-det" id="est-det">
       <div class="est-det-cab"><b>${esc(x.p.nome)}</b><span class="pill ${cls}">${txt}</span></div>
       <p class="dica" style="margin:4px 0 0"><b>${x.sd ? kgTxt(Math.max(0, x.sd.kg)) : 'Sem estoque cadastrado'}</b>${x.sd ? emUn(Math.max(0, x.sd.kg), u) : ''}${x.sd && x.sd.cheio ? ` · ${Math.round(x.sd.nivel * 100)}% de ${kgTxt(x.sd.cheio)} (${ddmm(x.sd.cheioEm)})` : ''}</p>
-      <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : ''}</p>
-      ${x.sd ? `<p class="dica" style="margin:4px 0 0">Desde a contagem de ${ddmm(x.sd.desde)}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}.${x.sd.diasReg + x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com o trato registrado, ${x.sd.diasEst} pela aba Trato.` : ''}</p>` : ''}
-      <div class="row" style="margin-top:10px"><button class="btn pri" data-act="est-chegou" data-id="${esc(x.p.id)}">Chegou</button><button class="btn lin" data-act="est-contar" data-id="${esc(x.p.id)}">Contar</button></div>
+      <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : ''}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
+      ${x.sd ? `<p class="dica" style="margin:4px 0 0">Desde a contagem de ${ddmm(x.sd.desde)}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasReg + x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com o trato registrado, ${x.sd.diasEst} pela aba Trato.` : ''}</p>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn pri" data-act="est-chegou" data-id="${esc(x.p.id)}">Chegou</button><button class="btn lin" data-act="est-contar" data-id="${esc(x.p.id)}">Contar</button>${x.sd ? `<button class="btn lin est-bx-b" data-act="est-baixa" data-id="${esc(x.p.id)}">Dar baixa: estragou, bezerras…</button>` : ''}</div>
       ${x.pv.avisar ? (() => { const dAv = x.pv.avisar < h ? h : x.pv.avisar; return `<a class="btn amb full" style="margin-top:10px" href="${esc(agUrl(`Pedir ${x.p.nome}`, dAv, '07:00', `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.`))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Lembrete no celular em ${ddmm(dAv)}</a>`; })() : ''}
       ${movsHtml(x.p.id)}
       ${x.p.extra ? `<p style="margin:10px 0 0"><button class="btn perigo" data-act="est-tirar" data-id="${esc(x.p.id)}">Tirar este produto</button></p>` : ''}
@@ -979,15 +1024,15 @@ function telaEstoque() {
 function movsHtml(id) {
   const ms = est.movs.filter(m => m.prod === id).sort((a, b) => (b.data + b.em > a.data + a.em ? 1 : -1)).slice(0, 6);
   if (!ms.length) return '';
-  return `<ul class="est-movs">${ms.map(m => `<li><span>${ddmm(m.data)}</span><span>${m.tipo === 'entrada' ? `Chegou <b>+${kgTxt(m.kg)}</b>` : `Contagem <b>${kgTxt(m.kg)}</b>`}${m.obs ? ` · ${esc(m.obs)}` : ''}</span>${estApagar === m.id ? `<span class="est-apg"><button class="btn lin" data-act="est-apg-nao">Não</button><button class="btn perigo" data-act="est-apg-sim" data-id="${m.id}">Apagar</button></span>` : `<button class="ic-btn mini" data-act="est-apg" data-id="${m.id}" aria-label="Apagar este registro">×</button>`}</li>`).join('')}</ul>`;
+  return `<ul class="est-movs">${ms.map(m => `<li><span>${ddmm(m.data)}</span><span>${m.tipo === 'entrada' ? `Chegou <b>+${kgTxt(m.kg)}</b>` : m.tipo === 'baixa' ? `<span class="bx ${m.motivo === 'estragou' ? 'estr' : m.motivo === 'bezerras' ? 'bez' : ''}">${esc(motivoTxt(m))}</span> <b>−${esc(qtdTxt(m))}</b>` : `Contagem <b>${kgTxt(m.kg)}</b>`}${m.obs ? ` · ${esc(m.obs)}` : ''}</span>${estApagar === m.id ? `<span class="est-apg"><button class="btn lin" data-act="est-apg-nao">Não</button><button class="btn perigo" data-act="est-apg-sim" data-id="${m.id}">Apagar</button></span>` : `<button class="ic-btn mini" data-act="est-apg" data-id="${m.id}" aria-label="Apagar este registro">×</button>`}</li>`).join('')}</ul>`;
 }
 function abrirEq(tipo, id) {
   if (tipo === 'todos') {
     const P = listaProdutos(), linhas = {}, nomes = {};
     P.forEach(p => { linhas[p.id] = { q: '', un: { ...unDe(p.id) } }; nomes[p.id] = p.nome; });
     eq = { tipo, linhas, nomes, dataOp: 'hoje', data: '', conf: false };
-  } else eq = { tipo, prod: id, q: '', un: { ...(id ? unDe(id) : { t: 'kg' }) }, dataOp: 'hoje', data: '', obs: '', nome: '', temCons: true, manual: '', conf: false };
-  render(); setTimeout(() => { $('#conf')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); (tipo === 'novo' ? $('#eq-nome') : $('#eq-q'))?.focus(); }, 40);
+  } else eq = { tipo, prod: id, q: '', un: { ...(id ? unDe(id) : { t: 'kg' }) }, dataOp: 'hoje', data: '', obs: '', nome: '', temCons: true, manual: '', motivo: '', motivoTxt: '', conf: false };
+  render(); setTimeout(() => { $('#conf')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); if (tipo !== 'baixa') (tipo === 'novo' ? $('#eq-nome') : $('#eq-q'))?.focus(); }, 40);
 }
 function salvarEq() {
   const f = eq, d = eqData(f), em = new Date().toISOString(), novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -1005,7 +1050,10 @@ function salvarEq() {
       est.produtos[id] = { extra: true, nome: f.nome.trim(), manual: f.temCons ? n(sbNum(f.manual)) : 0, un: f.un };
     } else est.produtos[id] = { ...(est.produtos[id] || {}), un: f.un };
     const q = n(sbNum(f.q));
-    est.movs.push({ id: novoId(), prod: id, tipo: f.tipo === 'chegou' ? 'entrada' : 'contagem', data: d, kg: q * fatorUn(f.un), qtd: q, un: f.un, obs: (f.obs || '').trim() || undefined, em });
+    const mv = { id: novoId(), prod: id, tipo: f.tipo === 'chegou' ? 'entrada' : f.tipo === 'baixa' ? 'baixa' : 'contagem', data: d, kg: q * fatorUn(f.un), qtd: q, un: f.un, obs: (f.obs || '').trim() || undefined, em };
+    if (f.tipo === 'baixa') { mv.motivo = f.motivo; if (f.motivo === 'outro') mv.motivoTxt = f.motivoTxt.trim(); }
+    if (nuvem.email) mv.por = nuvem.email;
+    est.movs.push(JSON.parse(JSON.stringify(mv)));
     estAberto = id;
   }
   if (!gravarEst()) { toast('NÃO SALVOU: o celular está sem espaço.'); return false; }
@@ -1018,6 +1066,7 @@ function estClique(b, d) {
   if (d.eun) { eq.un = { ...eq.un, t: d.eun }; render(); if (porUnidade({ t: d.eun })) setTimeout(() => $(d.eun === 'outro' ? '#eq-unnome' : '#eq-unkg')?.focus(), 40); return true; }
   if (d.edata) { eq.dataOp = d.edata; render(); if (d.edata === 'outro') setTimeout(() => $('#eq-data')?.focus(), 40); return true; }
   if (d.ecns != null) { eq.temCons = d.ecns === '1'; render(); return true; }
+  if (d.emot) { eq.motivo = d.emot; render(); if (d.emot === 'outro') setTimeout(() => $('#eq-mot')?.focus(), 40); return true; }
   if (d.eav) {
     if (d.eav === 'outro') { est.avOutro = true; gravarEst(); render(); setTimeout(() => $('#est-av')?.focus(), 40); return true; }
     est.aviso = +d.eav; est.avOutro = false; gravarEst(); render(); return true;
@@ -1025,12 +1074,13 @@ function estClique(b, d) {
   switch (d.act) {
     case 'est-chegou': abrirEq('chegou', d.id); return true;
     case 'est-contar': abrirEq('contar', d.id); return true;
+    case 'est-baixa': abrirEq('baixa', d.id); return true;
     case 'est-todos': abrirEq('todos'); return true;
     case 'est-novo': abrirEq('novo'); return true;
     case 'eq-cancelar': eq = null; render(); return true;
     case 'eq-seguir': { const e = eqErro(eq); if (e) { toast(e); return true; } eq.conf = true; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return true; }
     case 'eq-voltar': eq.conf = false; render(); return true;
-    case 'eq-ok': { const t = eq.tipo; if (salvarEq()) { eq = null; render(); scrollTo(0, 0); toast(t === 'chegou' ? 'Entrada salva ✓' : t === 'novo' ? 'Produto cadastrado ✓' : 'Estoque salvo ✓'); } return true; }
+    case 'eq-ok': { const t = eq.tipo; if (salvarEq()) { eq = null; render(); scrollTo(0, 0); toast(t === 'chegou' ? 'Entrada salva ✓' : t === 'baixa' ? 'Baixa salva ✓' : t === 'novo' ? 'Produto cadastrado ✓' : 'Estoque salvo ✓'); } return true; }
     case 'est-apg': estApagar = d.id; render(); return true;
     case 'est-apg-nao': estApagar = null; render(); return true;
     case 'est-apg-sim': est.movs = est.movs.filter(m => m.id !== d.id); estApagar = null; gravarEst(); render(); toast('Registro apagado.'); return true;
@@ -1044,7 +1094,7 @@ function estInput(e) {
   if (d.eqt) { eq.linhas[d.eqt].q = t.value; return true; }
   if (d.eqtk) { eq.linhas[d.eqtk].un.kg = n(sbNum(t.value)); return true; }
   if (d.eqtn) { eq.linhas[d.eqtn].un.nome = t.value; return true; }
-  const map = { 'eq-q': 'q', 'eq-obs': 'obs', 'eq-nome': 'nome', 'eq-manual': 'manual' };
+  const map = { 'eq-q': 'q', 'eq-obs': 'obs', 'eq-nome': 'nome', 'eq-manual': 'manual', 'eq-mot': 'motivoTxt' };
   if (map[t.id]) { eq[map[t.id]] = t.value; return true; }
   if (t.id === 'eq-unkg') { eq.un.kg = n(sbNum(t.value)); return true; }
   if (t.id === 'eq-unnome') { eq.un.nome = t.value; return true; }
