@@ -1,5 +1,5 @@
 // Guarda o app no celular para abrir sem internet (Produção diária ou Trato e Estoque).
-const PRE = 'trest-', VERSION = PRE + '20261214-1311';
+const PRE = 'trest-', VERSION = PRE + '20261214-1454';
 const ARQS = [
 "/campo/estoque/",
 "/campo/estoque/app.js",
@@ -7,6 +7,7 @@ const ARQS = [
 "/campo/estoque/estoque.js",
 "/campo/estoque/fonts/bitter-latin-700-normal.woff2",
 "/campo/estoque/fonts/bitter-latin-800-normal.woff2",
+"/campo/estoque/historico-tratos.js",
 "/campo/estoque/icons/apple-touch-icon.png",
 "/campo/estoque/icons/favicon-48.png",
 "/campo/estoque/icons/icon-192.png",

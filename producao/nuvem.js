@@ -72,6 +72,18 @@ const dono = id => (id.startsWith('dia_') ? 'prod.dias.v1' : id.startsWith('sob_
 export const nuvem = { estado: ler(K_ON, false) ? 'entrando' : 'desligado', email: '', erro: '', ultimo: null };
 let pararCampo = null, aoCampo = null, tentarCampo = 0; // o que os celulares dos tratadores mandam sozinhos (coleção trato_campo)
 export function nuvemCampo(cb) { aoCampo = cb; }
+// administrador apaga tratos (de teste): some também do histórico dos celulares dos tratadores
+export async function campoApagar(ids) {
+  if (!FB || !db || !auth || !auth.currentUser || nuvem.email !== ADMIN) return false;
+  try { await Promise.all(ids.map(id => FB.deleteDoc(FB.doc(db, 'trato_campo', 't_' + id)))); return true; }
+  catch (e) { console.warn('apagar trato_campo', e && e.code); return false; }
+}
+// tratos lançados pelo líder (dias atrasados ou correções) também vão para a coleção dos tratadores, para aparecer no histórico dos celulares
+export async function campoGravar(docs) { // docs: { docId: { tipo, tratador, dia, marca, d } }
+  if (!FB || !db || !auth || !auth.currentUser || APP.id !== 'trato') return false;
+  try { await Promise.all(Object.entries(docs).map(([id, x]) => FB.setDoc(FB.doc(db, 'trato_campo', id), { ...x, d: JSON.parse(JSON.stringify(x.d)), em: FB.serverTimestamp(), app: APP.nome }))); return true; }
+  catch (e) { console.warn('trato_campo', e && e.code); return false; }
+}
 function ouvirCampo() {
   if (!aoCampo || APP.id !== 'trato' || !db) return;
   if (pararCampo) { pararCampo(); pararCampo = null; }

@@ -1,11 +1,13 @@
 // Trato GTF — app dos tratadores (GTF Milk). Só trato e sobras: nenhum dado de produção de leite.
-// Os dados ficam neste celular; as sobras vão para o Ivonei por planilha (WhatsApp) e ele importa no app Produção.
+// Cada tratador entra com o usuário e a senha dele (cadastrados pelo Ivonei no GTF Milk). O que ele salva fica no celular
+// e sobe sozinho para o banco da fazenda; o WhatsApp fica de reserva.
 import { TRATO_PADRAO } from './trato-padrao.js';
-import { envio, envioIniciar, envioAgendar, envioLigar, envioDesligar, envioDiasOk, EMAIL_TRAT } from './envio.js';
+import { envio, envioIniciar, envioAgendar, envioDiasOk, historico, conta, entrar, sairConta } from './envio.js';
+import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
+document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-const TRAT_PADRAO = ['Lucas', 'Luan', 'Matheus', 'Otávio'];
 const K_CFG = 'tr.cfg.v1', K_TLOTE = 'tr.trato.lote', K_TVACAS = 'tr.trato.vacas', K_TTRATOS = 'tr.trato.tratos', K_VIEW = 'tr.view';
 const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados.v1', K_TARA = 'tr.tara', K_TRREG = 'tr.tratos.v1', K_BX = 'tr.baixas.v1';
 
@@ -13,7 +15,7 @@ const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados
 const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); if (k === K_TRREG || k === K_SOB || k === K_BX) setTimeout(() => envioAgendar(), 0); return true; } catch { return false; } };
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-let cfg = ler(K_CFG, null), sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {}), tratosReg = ler(K_TRREG, {}), baixas = ler(K_BX, {});
+let cfg = null, sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {}), tratosReg = ler(K_TRREG, {}), baixas = ler(K_BX, {});
 
 // ---------- datas e números ----------
 const pad = n => String(n).padStart(2, '0');
@@ -52,17 +54,12 @@ const ICO = {
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICO[k]}</svg>`;
 const tit = (k, t) => `<h2><span class="ico">${ic(k)}</span><span>${t}</span></h2>`;
 
-// ---------- PIN do Ivonei (só para mexer nos ajustes deste celular) ----------
-async function hashPin(pin, sal) {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`gtf-trato|${sal}|${pin}`));
-  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
-}
-const novoSal = () => [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join('');
-let liberado = false, erros = 0, travadoAte = 0;
-
 // ---------- estado da tela ----------
-let view = cfg ? (ler(K_VIEW, 'trato') === 'sobras' ? 'sobras' : 'trato') : 'config';
-let cf = { nome: '', outro: false, outroTxt: '', pin1: '', pin2: '' }; // formulário de configuração / ajustes
+const vistaSalva = () => (['sobras', 'historico'].includes(ler(K_VIEW, 'trato')) ? ler(K_VIEW, 'trato') : 'trato');
+let view = vistaSalva();
+let lg = { usuario: '', erro: '', busy: false }, sairConf = false; // tela de entrar / sair
+const sincConta = () => { cfg = conta.estado === 'dentro' ? { nome: conta.nome, uid: conta.uid, usuario: conta.usuario } : null; };
+sincConta();
 
 // ---------- trato: tabela de arraçoamento (travada) ----------
 const tabelaTrato = () => TRATO_PADRAO;
@@ -78,7 +75,15 @@ function setVacas(v) { const l = loteAtual(), vs = ler(K_TVACAS, {}); vs[l.aba] 
 function setTratos(l, t) { const o = ler(K_TTRATOS, {}); o[l.aba] = t; gravar(K_TTRATOS, o); }
 // ---------- confirmar o trato: só depois de confirmado ele conta para o estoque do Ivonei ----------
 let trConf = null; // { tipo: 'confirmar' | 'cancelar', id? }
-const tratosDoDia = (dia, aba) => Object.values(tratosReg).filter(t => t.dia === dia && t.aba === aba && !t.cancelado).sort((a, b) => (a.em < b.em ? -1 : 1));
+// os tratos de todos os celulares (chegam pelo banco) + os deste celular; vale o mais novo (alterado ou cancelado depois)
+const marcaT = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
+function todosTratos() {
+  const o = { ...historico.tratos };
+  for (const t of Object.values(tratosReg)) if (!o[t.id] || marcaT(t) >= marcaT(o[t.id])) o[t.id] = t;
+  return o;
+}
+const meu = t => !!tratosReg[t.id]; // só quem salvou pode alterar ou cancelar
+const tratosDoDia = (dia, aba) => Object.values(todosTratos()).filter(t => t.dia === dia && t.aba === aba && !t.cancelado).sort((a, b) => (a.em < b.em ? -1 : 1));
 const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const ordinal = n => `${n}º`;
 function trItens(l, vacas, nT) { return l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(((i.kg * vacas) / nT) * 100) / 100 })); }
@@ -92,7 +97,7 @@ let trAlt = null; // { id, v, conf }: alterando o nº de vacas de um trato já s
 const soNum = v => { const x = parseInt(String(v).replace(/\D/g, ''), 10); return x >= 1 && x <= 999 ? x : null; };
 const vacasDig = () => soNum(trForm.v);
 function trAnterior(aba, ate) { // último trato salvo deste lote antes de "ate" (para avisar número muito diferente)
-  return Object.values(tratosReg).filter(t => t.aba === aba && !t.cancelado && t.em < ate).sort((a, b) => (a.em < b.em ? 1 : -1))[0] || null;
+  return Object.values(todosTratos()).filter(t => t.aba === aba && !t.cancelado && t.em < ate).sort((a, b) => (a.em < b.em ? 1 : -1))[0] || null;
 }
 const longe = (v, u) => !!u && Math.abs(v - u.vacas) > Math.max(3, u.vacas * 0.25);
 function slotsDe(l) { const N = NT(l), feitos = tratosDoDia(hoje(), l.aba); return Array.from({ length: N }, (_, i) => ({ k: i + 1, t: feitos.find(t => (t.ordem || 1) === i + 1) || null })); }
@@ -110,7 +115,7 @@ function telaEscolherLote(tab) {
       return `<button class="tr-lote ${f === e.N ? 'feito' : ''}" data-lote="${i}"><b>${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}</b><span>${e.slots.map(y => `${e.N > 1 ? turnoNome(y.k, e.N) + ': ' : ''}${y.t ? `✓ ${y.t.vacas} vacas` : 'falta'}`).join(' · ')}</span></button>`; }).join('')}</div>
   </section>
   ${baixaHtml()}
-  ${historicoHtml(tab)}
+  <button class="btn lin full hv-ir" data-act="hv-ir">${ic('calendario')}Ver o histórico de vacas tratadas</button>
   ${cartaoEnvio()}
   <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.${VERSAO ? `<br><small>Versão do app: ${VERSAO}</small>` : ''}</span></p>`;
 }
@@ -165,21 +170,20 @@ function baixaHtml() {
     <div class="row" style="margin-top:14px"><button class="btn lin" data-act="bx-fechar">Cancelar</button><button class="btn pri" data-act="bx-salvar">Salvar</button></div></section>`;
 }
 // dias passados: quantas vacas foram salvas em cada trato (só olhar, não muda nada)
-let histDia = null;
-function historicoHtml(tab) {
-  const ontem = maisDias(hoje(), -1), dias = [...new Set(Object.values(tratosReg).map(t => t.dia).filter(d => d < hoje()))].sort();
-  if (!dias.length) return '';
-  const dia = histDia && dias.includes(histDia) ? histDia : dias[dias.length - 1], i = dias.indexOf(dia);
-  const dt = deIso(dia), nome = dia === ontem ? 'Ontem' : SEMANA_L[dt.getDay()];
-  const linhas = tab.lotes.map(l => {
-    const N = NT(l), ts = Object.values(tratosReg).filter(t => t.dia === dia && t.aba === l.aba).sort((a, b) => ((a.ordem || 1) - (b.ordem || 1)) || (a.em < b.em ? -1 : 1));
-    const ativos = ts.filter(t => !t.cancelado), canc = ts.filter(t => t.cancelado);
-    const partes = Array.from({ length: N }, (_, k) => { const t = ativos.find(x => (x.ordem || 1) === k + 1); return `${N > 1 ? turnoNome(k + 1, N) + ': ' : ''}${t ? `<b>${t.vacas}</b> vacas${(t.alteracoes || []).length ? ` <small>(alterado, era ${t.alteracoes[0].antes})</small>` : ''}` : '<span class="falta">não salvo</span>'}`; });
-    return `<li><span class="hl">${esc(nomeLote(l))}</span><span>${partes.join(' · ')}${canc.length ? ` <small>· ${canc.length === 1 ? '1 cancelado' : canc.length + ' cancelados'}</small>` : ''}</span></li>`;
-  }).join('');
-  return `<section class="card">${tit('calendario', 'Dias anteriores')}
-    <div class="hist-nav"><button class="ic-btn" data-hd="${i > 0 ? dias[i - 1] : ''}" ${i > 0 ? '' : 'disabled'} aria-label="Dia anterior">‹</button><b>${nome}, ${dt.getDate()} de ${MESES[dt.getMonth()]}</b><button class="ic-btn" data-hd="${i < dias.length - 1 ? dias[i + 1] : ''}" ${i < dias.length - 1 ? '' : 'disabled'} aria-label="Próximo dia">›</button></div>
-    <ul class="hist">${linhas}</ul></section>`;
+// histórico de vacas tratadas por dia: os tratos deste celular + os dos outros celulares (chegam pelo envio automático)
+let hvAberto = '', hvDias = 15;
+function telaHistorico() {
+  const tab = tabelaTrato(), h = hoje(), todos = todosTratos();
+  const dias = Array.from({ length: hvDias }, (_, i) => maisDias(h, -i));
+  const est = historico.estado, junto = est === 'ok' || est === 'cache' || (historico.quando && est !== 'sem-permissao');
+  const aviso = est === 'sem-permissao' ? 'Os tratos dos outros celulares ainda não aparecem: falta o Ivonei liberar no Firebase.'
+    : junto ? `Tratos de todos os celulares${historico.quando ? ` · atualizado ${quando(historico.quando)}` : ''}${est === 'ok' ? '' : '. Sem internet agora: mostra o que veio da última vez.'}`
+    : envio.estado === 'desligado' ? 'Só os tratos deste celular. Os dos outros aparecem quando o Ivonei ligar o envio automático.' : 'Buscando os tratos dos outros celulares…';
+  return `<section class="card">${tit('calendario', 'Vacas tratadas por dia')}
+    <p class="dica" style="margin:0 0 10px">${aviso}</p>
+    ${tabelaVacasHtml(vacasPorDia(todos, tab.lotes, dias), { aberto: hvAberto, hoje: h })}
+    ${hvDias < 60 ? `<button class="btn lin full" style="margin-top:12px" data-act="hv-mais">Ver mais dias</button>` : ''}
+  </section>`;
 }
 function dietaTrato(l, t, N) { // tabela do trato salvo (abre só quando o tratador toca nele)
   const vacas = t.vacas, n = t.n || N, tot = l.itens.reduce((s2, i) => s2 + i.kg, 0);
@@ -204,7 +208,7 @@ function telaTrato() {
   const verT = trVer && slots.some(x => x.t && x.t.id === trVer) && !digitando && !alt && !canc ? trVer : null;
   const lista = `<section class="card">${tit('cocho', N > 1 ? `Tratos de hoje · ${N} por dia` : 'Trato de hoje')}
     <ul class="tr-slots">${slots.map(x => x.t
-      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> vacas · ${hhmm(x.t.em)}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button></li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
+      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> vacas · ${hhmm(x.t.em)}${meu(x.t) ? '' : ` · ${esc(x.t.tratador || '')}`}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button>${meu(x.t) ? `<button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button>` : ''}</li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
       : `<li class="${digitando && prox.k === x.k ? 'agora' : ''}"><b>${turnoNome(x.k, N)}</b><span class="falta">${digitando && prox.k === x.k ? 'contando agora' : 'ainda não'}</span></li>`).join('')}</ul>
     ${ultimo && !verT && !digitando && !alt && !canc ? `<p class="dica" style="margin:10px 0 0">Toque no trato salvo para abrir a dieta.</p>` : ''}
     ${!digitando && !alt && !canc && prox && ultimo ? `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-proximo">${fazerTxt(prox.k, N)}</button>` : ''}
@@ -378,11 +382,11 @@ function telaSobras() {
   ${sbAcoes(dt)}`;
 }
 function cartaoEnvio() {
-  const ligado = envio.estado !== 'desligado' && envio.estado !== 'saiu';
+  const ligado = !!cfg; // com login, o envio é sempre automático; o WhatsApp fica de reserva se o banco não aceitar
   if (ligado) {
     const f = envio.faltam, semNet = !navigator.onLine;
-    if (envio.estado === 'sem-permissao') return `<div class="envio" id="envio"><span class="envio-t">${ic('enviar')}<span><b>O banco ainda não aceita o envio</b><small>Fale com o Ivonei. Enquanto isso, mande pelo WhatsApp.</small></span></span>${pendentes().length ? `<button class="btn amb full" data-act="sb-enviar">Enviar pelo WhatsApp</button>` : ''}</div>`;
-    if (!f) return `<div class="envio ok-env" id="envio">${ic('enviar')}<span><b>Tudo enviado ao Ivonei</b><small>Envio automático ligado${envio.ultimo ? ` · último envio ${quando(envio.ultimo)}` : ''}</small></span></div>`;
+    if (envio.estado === 'sem-permissao' || (envio.estado === 'erro' && f && navigator.onLine)) return `<div class="envio" id="envio"><span class="envio-t">${ic('enviar')}<span><b>O banco ainda não aceita o envio</b><small>Fale com o Ivonei. Enquanto isso, mande pelo WhatsApp.</small></span></span>${pendentes().length ? `<button class="btn amb full" data-act="sb-enviar">Enviar pelo WhatsApp</button>` : ''}</div>`;
+    if (!f) return `<div class="envio ok-env" id="envio">${ic('enviar')}<span><b>Tudo enviado ao Ivonei</b><small>Envio automático${envio.ultimo ? ` · último envio ${quando(envio.ultimo)}` : ''}</small></span></div>`;
     return `<div class="envio" id="envio"><span class="envio-t">${ic('enviar')}<span><b>${f === 1 ? '1 registro' : f + ' registros'} para subir</b><small>${semNet ? 'Sem internet: vai sozinho quando tiver sinal.' : 'Enviando…'}</small></span></span></div>`;
   }
   const p = pendentes();
@@ -432,73 +436,67 @@ async function enviar(botao) {
 }
 
 // ---------- configuração (primeira vez) e ajustes (com PIN) ----------
-function campoNome() {
-  const nomes = TRAT_PADRAO;
-  return `<div class="chips">${nomes.map(t => `<button class="chip" data-cfnome="${esc(t)}" aria-pressed="${!cf.outro && cf.nome === t}">${esc(t)}</button>`).join('')}<button class="chip" data-act="cf-outro" aria-pressed="${cf.outro}">Outro</button></div>
-    ${cf.outro ? `<div class="f" style="margin-top:10px"><label for="cf-outro">Outro: qual o nome?</label><input class="txt" id="cf-outro" maxlength="30" autocomplete="off" value="${esc(cf.outroTxt)}" placeholder="Nome do tratador"><small id="cf-outro-falta" style="color:var(--danger);font-weight:600;font-size:13px" ${cf.outroTxt.trim() ? 'hidden' : ''}>Escreva o nome.</small></div>` : ''}`;
-}
-const nomeEscolhido = () => (cf.outro ? cf.outroTxt.trim() : cf.nome);
-const pinIn = (id, lbl) => `<div class="f"><label for="${id}">${lbl}</label><input class="num pin" id="${id}" type="password" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="••••"></div>`;
-function telaConfig() {
+// ---------- entrar, conta e sem acesso ----------
+const msgLogin = c => (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c) ? 'Usuário ou senha errados.' : /too-many/.test(c) ? 'Muitas tentativas. Espere alguns minutos.' : /network/.test(c) ? 'Sem internet. Para entrar precisa de sinal ou Wi-Fi.' : /disabled/.test(c) ? 'Esse acesso foi desativado. Fale com o Ivonei.' : `Não consegui entrar (${c || 'erro'}).`);
+function telaLogin() {
   return `
-  <div class="aviso ok"><b>Configurar este celular</b><br><small>Feito pelo Ivonei uma vez só. Depois o tratador abre o app direto, sem senha.</small></div>
-  <section class="card">${tit('pessoa', 'Quem vai usar este celular?')}${campoNome()}</section>
-  <section class="card">${tit('cadeado', 'PIN do Ivonei')}
-    <p class="dica" style="margin:0 0 10px">4 números. Só serve para mudar o nome ou os ajustes deste celular. O tratador não precisa saber.</p>
-    <div class="grid2">${pinIn('cf-pin1', 'PIN')}${pinIn('cf-pin2', 'Repita o PIN')}</div>
-  </section>
-  <button class="btn pri full grande-b" data-act="cf-salvar">Salvar e travar o celular</button>`;
-}
-function telaAjustes() {
-  if (!liberado) return `
-  <section class="card">${tit('cadeado', 'Ajustes do celular')}
-    <p class="dica" style="margin:0 0 10px">Só o Ivonei. Digite o PIN.</p>
-    ${pinIn('aj-pin', 'PIN')}
-    <div class="row" style="margin-top:12px"><button class="btn lin" data-act="aj-voltar">Voltar</button><button class="btn pri" data-act="aj-entrar">Entrar</button></div>
+  <section class="card login">${tit('pessoa', 'Entrar no Trato GTF')}
+    <p class="dica" style="margin:0 0 12px">Use o usuário e a senha que o Ivonei passou para você.</p>
+    <form id="lg" novalidate>
+      <div class="f"><label for="lg-usuario">Usuário ou e-mail</label><input class="txt" id="lg-usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(lg.usuario)}" placeholder="ex.: lucas"></div>
+      <div class="f" style="margin-top:10px"><label for="lg-senha">Senha</label><input class="txt" id="lg-senha" type="password" autocomplete="current-password"></div>
+      ${lg.erro ? `<p class="dica" style="color:var(--danger);font-weight:700">${esc(lg.erro)}</p>` : ''}
+      <button class="btn pri full grande-b" style="margin-top:14px" type="submit" ${lg.busy ? 'disabled' : ''}>${lg.busy ? 'Entrando…' : 'Entrar'}</button>
+    </form>
+    <p class="dica">Esqueceu a senha? Fale com o Ivonei: ele manda uma nova.</p>
   </section>`;
-  const tab = tabelaTrato();
+}
+function telaSemAcesso() {
+  const m = { 'sem-cadastro': ['Seu usuário não tem acesso ao Trato GTF', 'Fale com o Ivonei para ele cadastrar você em Tratadores.'], bloqueado: ['Seu acesso está bloqueado', 'Fale com o Ivonei.'], 'sem-regra': ['O app ainda não foi liberado no banco da fazenda', 'Fale com o Ivonei: falta ele publicar a regra no Firebase.'], erro: ['Não consegui conferir seu acesso', 'Confira a internet e abra o app de novo.'] }[conta.estado] || ['Sem acesso', 'Fale com o Ivonei.'];
+  return `<section class="card">${tit('cadeado', m[0])}<p class="dica" style="margin:0 0 14px">${m[1]} O que já foi anotado neste celular continua guardado.</p>
+    <button class="btn lin full" data-act="sair-sim">Sair e entrar com outro usuário</button></section>`;
+}
+function telaConta() {
+  const f = envio.faltam;
   return `
-  <section class="card">${tit('pessoa', 'Tratador deste celular')}${campoNome()}
-    <button class="btn pri full" style="margin-top:12px" data-act="aj-nome">Salvar o nome</button></section>
-  <section class="card">${tit('cadeado', 'Trocar o PIN')}
-    <div class="grid2">${pinIn('cf-pin1', 'PIN novo')}${pinIn('cf-pin2', 'Repita')}</div>
-    <button class="btn lin full" style="margin-top:12px" data-act="aj-pin">Trocar o PIN</button></section>
-  <section class="card">${tit('enviar', 'Envio automático pela internet')}
-    ${envio.estado === 'desligado' || envio.estado === 'saiu'
-      ? `<p class="dica" style="margin:0 0 10px">Ligado, cada trato e sobra salvos vão sozinhos para o Ivonei quando tiver internet. Sem sinal, guarda e manda depois.</p>
-    <p class="dica" style="margin:0 0 6px">Login dos tratadores: <b>${EMAIL_TRAT}</b></p>
-    <div class="f"><label for="aj-nsenha">Senha do login dos tratadores</label><input class="txt" id="aj-nsenha" type="password" autocomplete="off" autocapitalize="none"></div>
-    ${envio.erro ? `<p class="dica" style="color:var(--danger);font-weight:700">${envio.erro.includes('credential') || envio.erro.includes('password') || envio.erro.includes('user') ? 'Senha errada.' : envio.erro.includes('network') ? 'Sem internet agora.' : 'Não ligou (' + esc(envio.erro) + ').'}</p>` : ''}
-    <button class="btn pri full" style="margin-top:12px" data-act="aj-nligar">Ligar envio automático</button>`
-      : `<p class="dica" style="margin:0 0 10px"><b style="color:var(--brand)">Ligado ✓</b> ${envio.estado === 'ligando' ? '· ligando…' : envio.estado === 'sem-permissao' ? '· o banco ainda não aceita (falta a regra no Firebase)' : envio.faltam ? `· ${envio.faltam} para subir` : '· tudo enviado'}${envio.ultimo ? ` · último envio ${quando(envio.ultimo)}` : ''}</p>
-    <button class="btn lin full" data-act="aj-ndesligar">Desligar</button>`}
+  <section class="card">${tit('pessoa', esc(conta.nome || 'Tratador'))}
+    <p class="dica" style="margin:0">Usuário: <b>${esc(conta.usuario || '')}</b>${conta.papel && conta.papel !== 'tratador' ? ` · ${esc(conta.papel)}` : ''}</p>
+  </section>
+  ${cartaoEnvio()}
+  <section class="card">${tit('cadeado', 'Sair da conta')}
+    ${sairConf ? `<p class="dica" style="margin:0 0 10px">${f ? `<b style="color:var(--danger)">Ainda ${f === 1 ? 'tem 1 registro' : `tem ${f} registros`} para subir.</b> Eles ficam guardados neste celular e sobem quando alguém entrar de novo com internet. ` : ''}Para usar o app de novo, precisa do usuário e da senha.</p>
+      <div class="row"><button class="btn perigo" data-act="sair-sim">Sair</button><button class="btn lin" data-act="sair-nao">Cancelar</button></div>`
+    : `<p class="dica" style="margin:0 0 10px">Só saia se outra pessoa for usar este celular.</p><button class="btn lin full" data-act="sair">Sair da conta</button>`}
   </section>
   <section class="card">${tit('info', 'Sobre')}
-    <p class="dica" style="margin:0">Dieta de <b>${tab.data ? tab.data.split('-').reverse().join('/') : '—'}</b> (${esc(tab.arquivo || '')}).<br>Os tratos e as sobras ficam guardados neste celular e vão para o Ivonei sozinhos pela internet (envio automático) ou pelo WhatsApp. Este app não tem nenhum dado de produção de leite.</p></section>
-  <button class="btn lin full grande-b" data-act="aj-sair">Travar e sair</button>`;
+    <p class="dica" style="margin:0">Dieta de <b>${(() => { const t = tabelaTrato(); return t.data ? t.data.split('-').reverse().join('/') : '—'; })()}</b>. Os tratos, as sobras e o que saiu do estoque ficam guardados neste celular e sobem sozinhos para o Ivonei quando tem internet.${VERSAO ? `<br>Versão do app: ${VERSAO}` : ''}</p>
+  </section>
+  <button class="btn lin full grande-b" data-act="conta-voltar">Voltar</button>`;
 }
 
 const VERSAO = (() => { try { const v = new URL(document.querySelector('script[src*="app.js"]').src).searchParams.get('v') || ''; const m = v.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/); return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : v; } catch { return ''; } })();
 // ---------- desenho ----------
 function render() {
-  const nav = $('nav'); nav.hidden = view === 'config' || view === 'ajustes';
+  sincConta();
+  const dentro = !!cfg, nav = $('nav'); nav.hidden = !dentro || view === 'conta';
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   $('#quem').textContent = cfg ? `Tratador: ${cfg.nome}` : 'GTF Milk';
-  $('#aj').hidden = !cfg || view === 'ajustes';
-  $('#main').innerHTML = view === 'config' ? telaConfig() : view === 'ajustes' ? telaAjustes() : view === 'sobras' ? telaSobras() : telaTrato();
+  $('#aj').hidden = !dentro || view === 'conta';
+  $('#main').innerHTML = conta.estado === 'carregando' ? '<p class="dica" style="text-align:center;margin-top:40px">Abrindo…</p>'
+    : conta.estado === 'fora' ? telaLogin() : !dentro ? telaSemAcesso()
+    : view === 'conta' ? telaConta() : view === 'sobras' ? telaSobras() : view === 'historico' ? telaHistorico() : telaTrato();
 }
 
 // ---------- eventos ----------
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.classList.contains('pin')) { t.value = t.value.replace(/\D/g, '').slice(0, 4); return; }
+  if (t.id === 'lg-usuario') { lg.usuario = t.value; return; }
   if (bx.f && t.id === 'bx-qtd') { t.value = t.value.replace(/[^\d,.]/g, '').slice(0, 6); bx.f.qtd = t.value; return; }
   if (bx.f && t.id === 'bx-mot') { bx.f.motivoTxt = t.value; return; }
   if (bx.f && t.id === 'bx-prod') { bx.f.prodTxt = t.value; return; }
   if (bx.f && t.id === 'bx-un') { bx.f.un.nome = t.value; return; }
   if (t.id === 'tr-vacas') { t.value = t.value.replace(/\D/g, '').slice(0, 3); trForm.v = t.value; return; }
   if (t.id === 'tr-alt' && trAlt) { t.value = t.value.replace(/\D/g, '').slice(0, 3); trAlt.v = t.value; return; }
-  if (t.id === 'cf-outro') { cf.outroTxt = t.value; const f = $('#cf-outro-falta'); if (f) f.hidden = !!t.value.trim(); return; }
   if (t.id === 't-tratos-n') {
     const v = parseInt(t.value.replace(/\D/g, ''), 10), l = loteAtual();
     setTratos(l, { outro: true, n: v >= 1 && v <= 6 ? v : null });
@@ -524,12 +522,21 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'tr-vacas') { e.preventDefault(); e.target.blur(); $('[data-act="tr-salvar"]')?.click(); }
   if (e.target.id === 'tr-alt') { e.preventDefault(); e.target.blur(); $('[data-act="tr-alt-salvar"]')?.click(); }
 });
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'lg') return;
+  e.preventDefault();
+  const u = ($('#lg-usuario') || {}).value || '', sn = ($('#lg-senha') || {}).value || '';
+  lg.usuario = u.trim();
+  if (!lg.usuario || !sn) { lg.erro = 'Digite o usuário e a senha.'; render(); (lg.usuario ? $('#lg-senha') : $('#lg-usuario'))?.focus(); return; }
+  lg.busy = true; lg.erro = ''; render();
+  try { await entrar(lg.usuario, sn); lg.busy = false; lg.erro = ''; view = 'trato'; loteSel = null; }
+  catch (err) { lg.busy = false; lg.erro = msgLogin((err && err.code) || ''); render(); setTimeout(() => $('#lg-senha')?.focus(), 30); }
+});
 document.addEventListener('click', async e => {
+  const hv = e.target.closest('tr[data-hvd]'); if (hv) { hvAberto = hvAberto === hv.dataset.hvd ? '' : hv.dataset.hvd; render(); return; }
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
-  if (d.cfnome) { cf.nome = d.cfnome; cf.outro = false; render(); return; }
-  if (d.hd) { histDia = d.hd; render(); return; }
   if (d.bxm != null || d.bxp != null || d.bxu != null) { const f = bx.f; if (d.bxm != null) f.motivo = d.bxm; if (d.bxp != null) { f.prod = d.bxp; f.un = { t: unPadrao(d.bxp) }; } if (d.bxu != null) f.un = { t: d.bxu }; render(); const alvo = d.bxm === 'outro' ? '#bx-mot' : d.bxp === 'outro' ? '#bx-prod' : d.bxu === 'outro' ? '#bx-un' : null; if (alvo) setTimeout(() => $(alvo)?.focus(), 40); return; }
   if (d.lote != null && d.lote !== '') { trVer = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
@@ -540,45 +547,13 @@ document.addEventListener('click', async e => {
     setTratos(l, { n: +d.ttr, outro: false }); render(); return;
   }
   switch (d.act) {
-    case 'cf-outro': cf.outro = !cf.outro; render(); if (cf.outro) setTimeout(() => $('#cf-outro')?.focus(), 50); return;
-    case 'cf-salvar': {
-      const nome = nomeEscolhido(), p1 = $('#cf-pin1').value, p2 = $('#cf-pin2').value;
-      if (!nome) { toast(cf.outro ? 'Escreva o nome do tratador.' : 'Escolha quem vai usar este celular.'); return; }
-      if (!/^\d{4}$/.test(p1)) { toast('O PIN precisa ter 4 números.'); $('#cf-pin1').focus(); return; }
-      if (p1 !== p2) { toast('Os dois PINs não estão iguais.'); $('#cf-pin2').value = ''; $('#cf-pin2').focus(); return; }
-      const sal = novoSal();
-      cfg = { nome, sal, pin: await hashPin(p1, sal), em: new Date().toISOString() };
-      if (!gravar(K_CFG, cfg)) { toast('Não consegui salvar: celular sem espaço.'); cfg = null; return; }
-      view = 'trato'; render(); scrollTo(0, 0); toast(`Pronto: celular do ${nome}.`); return;
-    }
-    case 'aj': view = 'ajustes'; liberado = false; render(); setTimeout(() => $('#aj-pin')?.focus(), 60); return;
-    case 'aj-voltar': case 'aj-sair': liberado = false; view = ler(K_VIEW, 'trato') === 'sobras' ? 'sobras' : 'trato'; render(); scrollTo(0, 0); return;
-    case 'aj-entrar': {
-      if (Date.now() < travadoAte) { toast(`Espere ${Math.ceil((travadoAte - Date.now()) / 1000)} segundos.`); return; }
-      const p = $('#aj-pin').value;
-      if ((await hashPin(p, cfg.sal)) === cfg.pin) { liberado = true; erros = 0; cf = { nome: TRAT_PADRAO.includes(cfg.nome) ? cfg.nome : '', outro: !TRAT_PADRAO.includes(cfg.nome), outroTxt: TRAT_PADRAO.includes(cfg.nome) ? '' : cfg.nome, pin1: '', pin2: '' }; render(); return; }
-      erros++; $('#aj-pin').value = '';
-      if (erros >= 5) { travadoAte = Date.now() + 60000; erros = 0; toast('PIN errado 5 vezes. Espere 1 minuto.'); } else toast('PIN errado.');
-      return;
-    }
-    case 'aj-nome': {
-      const nome = nomeEscolhido();
-      if (!nome) { toast(cf.outro ? 'Escreva o nome do tratador.' : 'Escolha o nome.'); return; }
-      cfg = { ...cfg, nome }; gravar(K_CFG, cfg); render(); toast(`Nome salvo: ${nome}.`); return;
-    }
-    case 'aj-nligar': {
-      const sn = ($('#aj-nsenha') || {}).value || ''; if (!sn) { toast('Digite a senha do login dos tratadores.'); return; }
-      b.disabled = true; b.textContent = 'Ligando…';
-      try { await envioLigar(sn); toast('Envio automático ligado ✓'); } catch { toast('Não ligou: confira a senha e a internet.'); }
-      render(); return;
-    }
-    case 'aj-ndesligar': await envioDesligar(); render(); toast('Envio automático desligado.'); return;
-    case 'aj-pin': {
-      const p1 = $('#cf-pin1').value, p2 = $('#cf-pin2').value;
-      if (!/^\d{4}$/.test(p1)) { toast('O PIN precisa ter 4 números.'); return; }
-      if (p1 !== p2) { toast('Os dois PINs não estão iguais.'); return; }
-      const sal = novoSal(); cfg = { ...cfg, sal, pin: await hashPin(p1, sal) }; gravar(K_CFG, cfg); render(); toast('PIN trocado.'); return;
-    }
+    case 'hv-ir': view = 'historico'; gravar(K_VIEW, view); render(); scrollTo(0, 0); return;
+    case 'hv-mais': hvDias = Math.min(60, hvDias + 15); render(); return;
+    case 'aj': view = 'conta'; sairConf = false; render(); scrollTo(0, 0); return;
+    case 'conta-voltar': view = vistaSalva(); render(); scrollTo(0, 0); return;
+    case 'sair': sairConf = true; render(); return;
+    case 'sair-nao': sairConf = false; render(); return;
+    case 'sair-sim': sairConf = false; loteSel = null; await sairConta(); view = 'trato'; render(); scrollTo(0, 0); toast('Saiu da conta.'); return;
     case 'sb-dia': { if (sobRasc[sb.dia]) toast('Esse dia ficou SEM SALVAR.'); const nd = maisDias(sb.dia, +d.d); if (nd <= hoje()) { sb.dia = nd; sb.form = null; render(); } return; }
     case 'sb-hoje': sb.dia = hoje(); sb.form = null; render(); return;
     case 'sb-salvar': clearTimeout(tSb); if (!sbTemDados(sbLimpo(sb.form))) { toast('Anote o peso da sobra de pelo menos um lote.'); return; } sb.conf = 'salvar'; render(); irConf(); return;
@@ -649,11 +624,14 @@ document.addEventListener('click', async e => {
 
 // ---------- início ----------
 render();
-envioIniciar(() => ({ tratos: tratosReg, sobras, baixas, tratador: cfg && cfg.nome }), () => {
-  const a = document.activeElement, dig = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), el = $('#envio');
-  if (view === 'ajustes' || view === 'config') { if (!dig) render(); return; }
-  if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf')) render();
-});
+let ultConta = conta.estado + '|' + conta.nome, ultHoje = '';
+envioIniciar(() => ({ tratos: tratosReg, sobras, baixas }), () => {
+  const a = document.activeElement, dig = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), el = $('#envio'), agora = conta.estado + '|' + conta.nome;
+  if (agora !== ultConta) { const entrou = conta.estado === 'dentro' && !ultConta.startsWith('dentro'); ultConta = agora; if (entrou) { view = vistaSalva(); loteSel = null; } if (!(dig && conta.estado === 'fora')) render(); return; }
+  const hj = JSON.stringify(Object.values(historico.tratos).filter(t => t.dia === hoje()).map(t => [t.id, t.vacas, t.cancelado ? 1 : 0]).sort());
+  if (hj !== ultHoje) { ultHoje = hj; if (!dig && !$('#conf') && view !== 'conta') { render(); return; } } // outro tratador salvou: aparece aqui na hora
+  if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf') && view !== 'conta') render();
+}, ids => { for (const id of ids) delete tratosReg[id]; gravar(K_TRREG, tratosReg); if (trVer && ids.includes(trVer)) trVer = null; render(); });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;

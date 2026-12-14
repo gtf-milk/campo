@@ -10,7 +10,9 @@ import { calcRel, dm as dmR } from './relatorio-sobras.js';
 import { produtosDaDieta, motor, saldo, previsao, normNome } from './estoque.js';
 import { calcCustos, rs as R$, rs0 as R$0 } from './custos.js';
 import { PRECOS_PADRAO } from './precos-padrao.js';
-import { nuvem, nuvemIniciar, nuvemCampo, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
+import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
+document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
+import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoApagar, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -547,6 +549,7 @@ function telaSobras() {
     <button class="ic-btn" data-act="sb-dia" data-d="1" aria-label="Próximo dia" ${sb.dia >= hoje() ? 'disabled style="opacity:.35"' : ''}>›</button>
   </div>
   ${eHoje ? '' : `<p style="text-align:center;margin:-4px 0 10px"><button class="hoje-btn" data-act="sb-hoje">Voltar para hoje</button></p>`}
+  ${APP.id === 'trato' ? tlHtml() : ''}
   ${sbEstado()}
   ${sb.modo === 'novo' && f._herdado ? `<div class="aviso">As vacas vieram do trato confirmado ou do último dia. Confira e anote quanto sobrou: só entram os lotes com a sobra pesada.</div>` : ''}
   <fieldset class="ff" ${trava ? 'disabled' : ''}>
@@ -587,7 +590,70 @@ function sbAcoes(dt) {
   return `<button class="btn pri full grande-b" data-act="sb-salvar">Salvar sobras do dia</button>`;
 }
 const sbIrConf = () => setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30);
+// ---------- tratos do dia lançados pelo líder: dias que passaram (desde 1º de dezembro) ou correção ----------
+// Ficam marcados como lançados pelo líder; corrigir o número de um tratador fica registrado (antes → depois), igual no celular.
+let tl = null, tlAberto = false;
+const tlK = (aba, k) => aba + '|' + k, tlNum = v => { const x = parseInt(String(v ?? '').replace(/\D/g, ''), 10); return x > 0 ? Math.min(999, x) : null; };
+const tlTurno = (k, N) => (N === 2 ? (k === 1 ? 'Manhã' : 'Tarde') : N === 1 ? 'Trato do dia' : `${k}º trato`);
+function tlSlots(dia) {
+  return tabelaTrato().lotes.map(l => {
+    const N = tratosDe(l).n, ts = Object.values(tratosReg).filter(t => t.dia === dia && t.aba === l.aba && !t.cancelado);
+    return { l, N, slots: Array.from({ length: N }, (_, i) => ts.filter(t => (t.ordem || 1) === i + 1).sort((a, b) => (a.em < b.em ? -1 : 1)).pop() || null) };
+  });
+}
+function tlAbrir(dia) { const v = {}; for (const x of tlSlots(dia)) x.slots.forEach((t, i) => { v[tlK(x.l.aba, i + 1)] = t ? String(t.vacas) : ''; }); tl = { dia, v, quem: '', outro: false, outroTxt: '', conf: false }; }
+function tlMudancas() {
+  const out = [];
+  for (const x of tlSlots(tl.dia)) x.slots.forEach((t, i) => { const nv = tlNum(tl.v[tlK(x.l.aba, i + 1)]), antes = t ? t.vacas : null; if (nv !== antes) out.push({ l: x.l, N: x.N, k: i + 1, t, antes, depois: nv }); });
+  return out;
+}
+const tlItens = (l, vacas, N) => l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(((i.kg * vacas) / N) * 100) / 100 }));
+function tlHtml() {
+  if (!tl || tl.dia !== sb.dia) tlAbrir(sb.dia);
+  const L = tlSlots(tl.dia), dm2 = dmR(tl.dia);
+  const resumo = L.filter(x => x.slots.some(Boolean)).map(x => `${esc(nomeLote(x.l).replace(/^Lote \d+ /, ''))} <b>${x.slots.map(t => (t ? t.vacas : '?')).join('/')}</b>`).join(' · ');
+  if (!tlAberto) return `<section class="card tl">${tit('cocho', 'Tratos do dia')}
+    <p class="dica" style="margin:0 0 10px">${resumo || 'Nenhum trato salvo nesse dia.'}</p>
+    <button class="btn lin full" data-act="tl-abrir">${resumo ? 'Anotar ou corrigir os tratos deste dia' : 'Anotar os tratos deste dia'}</button></section>`;
+  if (tl.conf) {
+    const M = tlMudancas(), quem = tl.outro ? tl.outroTxt.trim() : tl.quem;
+    return `<section class="card conf tl" id="tl">${tit('cocho', `Salvar os tratos de ${dm2}?`)}
+      <ul class="conf-l">${M.map(m => `<li><span>${esc(nomeLote(m.l))}${m.N > 1 ? ' · ' + tlTurno(m.k, m.N) : ''}</span><b>${m.t ? (m.depois ? `${m.antes} → ${m.depois} vacas` : `apagar (${m.antes} vacas: não fez)`) : `${m.depois} vacas`}</b></li>`).join('')}</ul>
+      <p class="dica">${quem ? `Quem tratou: <b>${esc(quem)}</b>. ` : ''}Fica registrado que foi lançado por você${M.some(m => m.t) ? ', e o que mudou fica no histórico (antes → depois)' : ''}. Desconta do estoque e entra no relatório e nos custos.</p>
+      <div class="row" style="margin-top:12px"><button class="btn pri" data-act="tl-sim">Sim, salvar</button><button class="btn lin" data-act="tl-nao">Voltar</button></div></section>`;
+  }
+  const trats = [...new Set([...tratadores(), ...Object.values(tratosReg).map(t => t.tratador).filter(t => t && !/líder|lider/i.test(t))])];
+  return `<section class="card tl" id="tl">${tit('cocho', `Tratos de ${dm2}`)}
+    <p class="dica" style="margin:0 0 12px">Para lançar os tratos de dias que passaram ou corrigir um número. Deixe em branco o trato que não foi feito.</p>
+    ${L.map(x => `<div class="tl-l"><b>${esc(nomeLote(x.l))}</b><div class="tl-in">${x.slots.map((t, i) => `<label><span>${x.N > 1 ? tlTurno(i + 1, x.N) : 'Vacas'}</span><input class="num" data-tl="${esc(tlK(x.l.aba, i + 1))}" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(tl.v[tlK(x.l.aba, i + 1)] || '')}"></label>`).join('')}</div>
+      ${x.slots.some(Boolean) ? `<small class="tl-q">${x.slots.map((t, i) => (t ? `${x.N > 1 ? tlTurno(i + 1, x.N) + ': ' : ''}${esc(t.tratador || '')}${t.lancado ? ' (lançado depois)' : ''}` : '')).filter(Boolean).join(' · ')}</small>` : ''}</div>`).join('')}
+    <p class="mut" style="font-weight:700;margin:14px 0 6px">Quem tratou? <small style="font-weight:600">(se souber)</small></p>
+    <div class="chips">${trats.map(t => `<button class="chip" data-tlq="${esc(t)}" aria-pressed="${!tl.outro && tl.quem === t}">${esc(t)}</button>`).join('')}<button class="chip" data-act="tl-outro" aria-pressed="${tl.outro}">Outro</button></div>
+    ${tl.outro ? `<div class="f" style="margin-top:10px"><label for="tl-outro">Outro: quem foi?</label><input class="txt" id="tl-outro" value="${esc(tl.outroTxt)}" placeholder="Nome" autocomplete="off"></div>` : ''}
+    <div class="row" style="margin-top:14px"><button class="btn pri" data-act="tl-salvar">Salvar tratos de ${dm2}</button><button class="btn lin" data-act="tl-fechar">Fechar</button></div></section>`;
+}
+function tlSalvar() {
+  const agora = new Date().toISOString(), quem = tl.outro ? tl.outroTxt.trim() : tl.quem, mexidos = {};
+  for (const m of tlMudancas()) {
+    if (m.t) {
+      const t = tratosReg[m.t.id]; if (!t) continue;
+      if (m.depois) { t.alteracoes = [...(t.alteracoes || []), { em: agora, antes: t.vacas, depois: m.depois, por: 'líder' }].slice(-10); t.vacas = m.depois; t.itens = tlItens(m.l, m.depois, m.N); t.total = Math.round(t.itens.reduce((s2, i) => s2 + i.kg, 0) * 100) / 100; t.alteradoEm = agora; }
+      else t.cancelado = { em: agora, por: 'líder' };
+      mexidos[t.id] = t;
+    } else if (m.depois) {
+      const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), itens = tlItens(m.l, m.depois, m.N);
+      mexidos[id] = tratosReg[id] = { id, dia: tl.dia, em: agora, aba: m.l.aba, lote: nomeLote(m.l), vacas: m.depois, n: m.N, ordem: m.k, turno: tlTurno(m.k, m.N), itens, total: Math.round(itens.reduce((s2, i) => s2 + i.kg, 0) * 100) / 100, tratador: quem || 'Lançado pelo líder', lancado: { em: agora }, dieta: tabelaTrato().data };
+    }
+  }
+  if (!gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return false; }
+  // também vai para o histórico dos celulares dos tratadores (e não volta como "chegou pela internet")
+  const vistos = ler(K_CAMPO, {}), docs = {};
+  for (const t of Object.values(mexidos)) { const marca = [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop(); vistos['t_' + t.id] = marca; docs['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || '', dia: t.dia, marca, d: t, ...(t.uid ? { uid: t.uid } : {}) }; }
+  gravar(K_CAMPO, vistos); campoGravar(docs);
+  return true;
+}
 function sbClique(b, d) { // devolve true se tratou o clique
+  if (d.tlq != null) { tl.quem = tl.quem === d.tlq && !tl.outro ? '' : d.tlq; tl.outro = false; render(); return true; }
   if (d.sbtrat != null) {
     const sel = String(sb.form.tratador || '').split('/').map(s => s.trim()).filter(Boolean), i = sel.indexOf(d.sbtrat);
     i < 0 ? sel.push(d.sbtrat) : sel.splice(i, 1); sb.form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); sbRascunho(); return true;
@@ -598,6 +664,22 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'trato-aba': gravar(K_TABA, d.aba); render(); scrollTo(0, 0); return true;
     case 'sb-dia': { if (sobRasc[sb.dia]) toast('Esse dia ficou SEM SALVAR.'); const nd = maisDias(sb.dia, +d.d); if (nd <= hoje()) { sb.dia = nd; sb.form = null; render(); } return true; }
     case 'sb-hoje': sb.dia = hoje(); sb.form = null; render(); return true;
+    case 'ap-abrir': { const ds = Object.values(tratosReg).map(t => t.dia).sort(); ap = { de: ds[0] || hoje(), ate: hoje(), conf: false }; render(); setTimeout(() => $('#ap')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return true; }
+    case 'ap-fechar': ap = null; render(); return true;
+    case 'ap-ok': ap.conf = true; render(); return true;
+    case 'ap-nao': ap.conf = false; render(); return true;
+    case 'ap-sim': { const ids = apLista().map(t => t.id); for (const id of ids) delete tratosReg[id];
+      if (!gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return true; }
+      campoApagar(ids); ap = null; render(); toast(`${ids.length} ${ids.length === 1 ? 'trato apagado' : 'tratos apagados'} ✓`); return true; }
+    case 'tl-abrir': tlAberto = true; tlAbrir(sb.dia); render(); setTimeout(() => $('#tl input')?.focus(), 60); return true;
+    case 'tl-fechar': tlAberto = false; tl = null; render(); return true;
+    case 'tl-outro': tl.outro = !tl.outro; if (tl.outro) tl.quem = ''; render(); if (tl.outro) setTimeout(() => $('#tl-outro')?.focus(), 60); return true;
+    case 'tl-salvar': {
+      if (tl.outro && !tl.outroTxt.trim()) { toast('Escreva quem tratou.'); $('#tl-outro')?.focus(); return true; }
+      if (!tlMudancas().length) { toast('Nada mudou.'); return true; }
+      tl.conf = true; render(); $('#tl')?.scrollIntoView({ block: 'start' }); return true; }
+    case 'tl-nao': tl.conf = false; render(); return true;
+    case 'tl-sim': { const n2 = tlMudancas().length; if (!tlSalvar()) return true; const dd = tl.dia; tlAbrir(dd); render(); toast(`Tratos de ${dmR(dd)} salvos ✓ (${n2})`); return true; }
     case 'sb-outro-trat': sb.outroTrat = !sb.outroTrat; render(); if (sb.outroTrat) setTimeout(() => $('#sb-trat-outro')?.focus(), 50); return true;
     case 'sb-add-trat': { const v = ($('#sb-trat-outro')?.value || '').trim(); if (!v) { toast('Escreva o nome.'); return true; } const sel = String(sb.form.tratador || '').split('/').map(s => s.trim()).filter(Boolean); if (!sel.includes(v)) sel.push(v); sb.form.tratador = sel.join('/'); sb.outroTrat = false; sbRascunho(); render(); return true; }
     case 'sb-salvar': clearTimeout(tSb); if (!sbTemDados(sbLimpo(sb.form))) { toast('Preencha pelo menos um lote.'); return true; } sb.conf = 'salvar'; render(); sbIrConf(); return true;
@@ -740,10 +822,23 @@ function juntarTratador(imp, origem) {
   return { nd, nt, nb };
 }
 const K_CAMPO = 'prod.campo.vistos.v1';
-const REGRA_CAMPO = `    // App dos tratadores (Trato GTF): o login dos tratadores so envia; quem ve producao e estoque le.
+const REGRA_CAMPO = `    // Tratadores (app Trato GTF): login proprio de cada um, cadastrado pelo administrador no GTF Milk (Admin -> Tratadores).
+    match /tratadores/{uid} {
+      allow read: if admin() || (logado() && request.auth.uid == uid);
+      allow write: if admin();
+    }
+    // O que os tratadores salvam: cada um so grava o que e dele e le so os tratos (historico de vacas). Os lideres de producao e estoque leem tudo e lancam tratos atrasados.
     match /trato_campo/{id} {
-      allow create, update: if logado() && request.auth.token.email == 'gtfmilk.campo+tratadores@gmail.com';
-      allow read: if admin() || (lider() && perfil().get('podeProducao', false) == true);
+      function tratador() {
+        return logado() && exists(/databases/$(database)/documents/tratadores/$(request.auth.uid))
+          && get(/databases/$(database)/documents/tratadores/$(request.auth.uid)).data.ativo == true;
+      }
+      allow create: if (tratador() && request.resource.data.uid == request.auth.uid)
+        || admin() || (lider() && perfil().get('podeProducao', false) == true);
+      allow update: if (tratador() && resource.data.get('uid', '') == request.auth.uid && request.resource.data.uid == request.auth.uid)
+        || admin() || (lider() && perfil().get('podeProducao', false) == true);
+      allow read: if admin() || (lider() && perfil().get('podeProducao', false) == true)
+        || (tratador() && resource.data.tipo == 'trato');
       allow delete: if admin();
     }`;
 function chegouDoCampo(docs) { // envio automático dos celulares dos tratadores
@@ -751,7 +846,7 @@ function chegouDoCampo(docs) { // envio automático dos celulares dos tratadores
   for (const [id, x] of Object.entries(docs || {})) {
     if (!x || !x.d || vistos[id] === x.marca) continue;
     const t = x.tratador || 'tratador', g = (porT[t] = porT[t] || { tratador: t, dias: {}, tratos: {}, ids: [] });
-    if (x.tipo === 'trato' && x.d.id) g.tratos[x.d.id] = x.d; else if (x.tipo === 'sobra' && x.dia) g.dias[x.dia] = x.d; else if (x.tipo === 'baixa' && x.d.id) (g.baixas = g.baixas || {})[x.d.id] = x.d;
+    if (x.tipo === 'trato' && x.d.id) g.tratos[x.d.id] = x.uid ? { ...x.d, uid: x.uid } : x.d; else if (x.tipo === 'sobra' && x.dia) g.dias[x.dia] = x.d; else if (x.tipo === 'baixa' && x.d.id) (g.baixas = g.baixas || {})[x.d.id] = x.d;
     g.ids.push([id, x.marca]);
   }
   const msgs = [];
@@ -813,7 +908,7 @@ function telaRelatorio() {
     <div class="faixa-in"><span>Faixa boa de sobra</span><input class="num" id="rel-min" inputmode="decimal" value="${String(fx.min).replace('.', ',')}" aria-label="Mínimo"><span>% a</span><input class="num" id="rel-max" inputmode="decimal" value="${String(fx.max).replace('.', ',')}" aria-label="Máximo"><span>%</span></div>
     <p class="dica" style="margin-top:4px">Combine a faixa com o Paulo. Abaixo dela as vacas podem estar ficando sem comida. Acima, é comida sobrando no cocho.</p>
   </section>
-  ${APP.id === 'trato' ? telaCustos(de, ate) : ''}
+  ${APP.id === 'trato' ? telaCustos(de, ate) + telaVacasDia(de, ate) : ''}
   ${!temDados ? `<section class="card"><p class="dica" style="margin:0">Nenhuma sobra anotada nesse período.</p></section>` : `
   <div class="rel-lotes">${R.porLote.map(l => `<section class="card rel-lote">
     <div class="rel-cab"><b>${l.nome}</b><span class="rel-pct ${corPct(l.pct, fx)}">${l.pct == null ? '—' : f1(l.pct) + '%'}</span></div>
@@ -931,6 +1026,33 @@ async function cuPdf(compartilhar, botao) {
     }
   } catch (err) { console.error(err); toast('Não consegui gerar o PDF.'); }
   botao.disabled = false; botao.textContent = txt;
+}
+// vacas tratadas por dia (o mesmo quadro que os tratadores veem no celular)
+let hvAberto = '';
+function telaVacasDia(de, ate) {
+  const dias = []; for (let d = ate; d >= de; d = maisDias(d, -1)) dias.push(d);
+  const linhas = vacasPorDia(tratosReg, tabelaTrato().lotes, dias);
+  if (!linhas.some(r => r.algum)) return '';
+  return `<section class="card">${tit('cocho', 'Vacas tratadas por dia')}
+    <p class="dica" style="margin:0 0 10px">O que os tratadores salvaram em cada trato. Os tratadores veem este mesmo quadro no celular.</p>
+    ${tabelaVacasHtml(linhas, { aberto: hvAberto, hoje: hoje() })}
+    ${nuvem.email === ADMIN || nuvem.estado === 'desligado' ? apHtml() : ''}</section>`;
+}
+// ---------- apagar tratos (só o administrador): para tirar os tratos de teste e começar do zero ----------
+let ap = null; // { de, ate, conf }
+function apLista() { return Object.values(tratosReg).filter(t => t.dia >= ap.de && t.dia <= ap.ate).sort((a, b) => (a.dia + a.em < b.dia + b.em ? -1 : 1)); }
+function apHtml() {
+  if (!ap) return `<button class="btn lin full" style="margin-top:12px" data-act="ap-abrir">Apagar tratos de teste…</button>`;
+  const L = apLista(), dias = [...new Set(L.map(t => t.dia))], quem = {};
+  for (const t of L) quem[t.tratador || '—'] = (quem[t.tratador || '—'] || 0) + 1;
+  const linhas = dias.map(d => `<li><span>${dmR(d)}</span><span>${L.filter(t => t.dia === d).map(t => `${esc(nomeLote({ aba: t.aba }).replace(/^Lote \d+ /, ''))}${t.n > 1 ? ' ' + esc((t.turno || '').toLowerCase()) : ''} <b>${t.vacas}</b>${t.cancelado ? ' (cancelado)' : ''}`).join(' · ')}</span></li>`).join('');
+  return `<div class="ap" id="ap"><p class="mut" style="font-weight:800;margin:16px 0 6px">Apagar tratos</p>
+    <div class="grid2"><div class="f"><label for="ap-de">De</label><input type="date" class="txt data" id="ap-de" value="${ap.de}" max="${hoje()}"></div><div class="f"><label for="ap-ate">Até</label><input type="date" class="txt data" id="ap-ate" value="${ap.ate}" max="${hoje()}"></div></div>
+    ${L.length ? `<p class="dica"><b>${L.length} ${L.length === 1 ? 'trato' : 'tratos'}</b> em ${dias.length} ${dias.length === 1 ? 'dia' : 'dias'} · ${Object.entries(quem).map(([q, n2]) => `${esc(q)}: ${n2}`).join(' · ')}</p><ul class="est-movs rel-bx">${linhas}</ul>` : '<p class="dica">Nenhum trato nesse período.</p>'}
+    ${ap.conf && L.length ? `<div class="conf" style="padding:12px;border-radius:14px;margin-top:10px"><p style="margin:0 0 8px"><b>Apagar para sempre ${L.length} ${L.length === 1 ? 'trato' : 'tratos'}?</b></p>
+      <p class="dica" style="margin:0 0 10px">Saem deste app, do app da Ana e do Fahdo, do banco da fazenda e do histórico dos celulares dos tratadores. O estoque e os custos refazem a conta. <b>Não dá para desfazer.</b>${nuvem.estado !== 'ok' ? ' <b style="color:var(--danger)">Você não está ligado ao banco: só apaga deste celular.</b>' : ''}</p>
+      <div class="row"><button class="btn perigo" data-act="ap-sim">Sim, apagar</button><button class="btn lin" data-act="ap-nao">Cancelar</button></div></div>`
+    : `<div class="row" style="margin-top:10px"><button class="btn perigo" data-act="ap-ok" ${L.length ? '' : 'disabled'}>Apagar ${L.length || ''} ${L.length === 1 ? 'trato' : 'tratos'}</button><button class="btn lin" data-act="ap-fechar">Fechar</button></div>`}</div>`;
 }
 async function relPdf(compartilhar, botao) {
   const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa(), { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
@@ -1367,6 +1489,8 @@ function atualizarContas() { // só os números calculados, sem redesenhar a tel
 
 // ---------- eventos ----------
 document.addEventListener('input', e => {
+  if (e.target.dataset && e.target.dataset.tl && tl) { tl.v[e.target.dataset.tl] = e.target.value.replace(/\D/g, '').slice(0, 3); return; }
+  if (e.target.id === 'tl-outro' && tl) { tl.outroTxt = e.target.value; return; }
   if (sbInput(e) || estInput(e)) return;
   if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
     if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;
@@ -1391,6 +1515,7 @@ document.addEventListener('input', e => {
   atualizarContas(); guardarRascunho();
 });
 document.addEventListener('click', async e => {
+  const hv = e.target.closest('tr[data-hvd]'); if (hv) { hvAberto = hvAberto === hv.dataset.hvd ? '' : hv.dataset.hvd; render(); return; }
   const pt = e.target.closest('[data-ponto]');
   if (pt) { pontoSel = pontoSel === pt.dataset.ponto ? null : pt.dataset.ponto; render(); return; }
   const b = e.target.closest('button,[data-abrir]');
@@ -1481,6 +1606,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   if (estChange(e)) return;
+  if ((e.target.id === 'ap-de' || e.target.id === 'ap-ate') && ap) { ap[e.target.id === 'ap-de' ? 'de' : 'ate'] = e.target.value; ap.conf = false; if (ap.de > ap.ate) [ap.de, ap.ate] = [ap.ate, ap.de]; e.target.blur(); render(); return; }
   if (e.target.id === 'rel-de' || e.target.id === 'rel-ate') { rel[e.target.id === 'rel-de' ? 'de' : 'ate'] = e.target.value; e.target.blur(); render(); return; }
   if (e.target.id === 'rel-min' || e.target.id === 'rel-max') {
     const a = n(sbNum($('#rel-min').value)), z = n(sbNum($('#rel-max').value));
