@@ -1142,7 +1142,7 @@ function telaConta() {
   if (e === 'lendo') return cab + `<p class="dica">Conectando ao banco da fazenda…</p></section>`;
   if (e === 'sem-permissao') return cab + (adm ? `<div class="aviso est-al" style="margin:0"><b>O banco ainda não aceita estes dados.</b><br><small>Falta publicar a regra no Firebase (uma vez só). Enquanto isso, tudo fica neste celular e sobe sozinho quando a regra estiver publicada.</small></div>
     <ol class="passos"><li>No computador, abra <b>console.firebase.google.com</b> → projeto <b>gtf-milk-campo</b> → Firestore Database → <b>Regras</b>.</li><li>Cole o bloco abaixo <b>antes das duas últimas linhas</b> que têm só <code>}</code>.</li><li>Toque em <b>Publicar</b> e depois em <b>Tentar de novo</b> aqui.</li></ol>${regra}`
-    : `<div class="aviso est-al" style="margin:0"><b>Seu usuário ainda não tem acesso.</b><br><small>Peça ao Ivonei para marcar <b>Pode ver produção e estoque</b> para você no GTF Milk (Admin → Equipe).</small></div>`) +
+    : `<div class="aviso est-al" style="margin:0"><b>Seu usuário ainda não tem acesso.</b><br><small>Peça ao Ivonei para marcar <b>Pode ver produção e estoque</b> para você no GTF Milk (Líderes → Editar).</small></div>`) +
     `<div class="row" style="margin-top:12px"><button class="btn pri" data-act="ct-tentar">Tentar de novo</button><button class="btn lin" data-act="ct-sair">Sair</button></div></section>`;
   return cab + `<div class="aviso" style="margin:0"><b>Sem conexão com o banco agora.</b><br><small>Os dados ficam neste celular e sobem quando voltar o sinal.</small></div><div class="row" style="margin-top:12px"><button class="btn pri" data-act="ct-tentar">Tentar de novo</button><button class="btn lin" data-act="ct-sair">Sair</button></div></section>`;
 }
