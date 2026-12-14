@@ -1375,7 +1375,22 @@ if (!TRATO && !Object.keys(dias).length && !ler(K_SEM, false) && !ler('prod.nuve
 montarNav();
 render();
 nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta') renderSeguro(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
+if ('serviceWorker' in navigator) {
+  const tinhaSW = !!navigator.serviceWorker.controller;
+  let pendente = false, recarregou = false;
+  const ocioso = () => { const a = document.activeElement; return !(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !document.querySelector('#conf'); };
+  const recarregar = () => { if (recarregou) return; recarregou = true; location.reload(); };
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const checar = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (pendente) recarregar(); else checar(); });
+    setInterval(checar, 20 * 60 * 1000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!tinhaSW) return; // primeira vez que instala: já está na versão nova
+    if (ocioso()) recarregar(); else pendente = true;
+  });
+}
 document.addEventListener('visibilitychange', () => { // virou o dia com o app aberto
   if (document.visibilityState === 'visible' && view === 'lancar' && !dias[diaSel] && diaSel !== hoje() && form && form._herdado) { abrirDia(hoje()); render(); }
 });
