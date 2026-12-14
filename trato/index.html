@@ -189,9 +189,24 @@ input.data::-webkit-date-and-time-value{text-align:left}
 .tr-dig span{font-size:20px;font-weight:700;color:var(--ink-2)}
 .tr-num{margin:4px 0 10px;text-align:center;font-size:20px;font-weight:700;color:var(--ink-2)}
 .tr-num b{display:block;font-size:56px;line-height:1.05;color:var(--brand-dk);font-variant-numeric:tabular-nums}
+.tr-lotes{display:grid;gap:10px}
+.tr-lote{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;text-align:left;background:var(--card,#fff);border:2px solid var(--line);border-radius:14px;padding:14px 16px;font:inherit;color:inherit;cursor:pointer}
+.tr-lote b{font-size:19px;color:var(--brand-dk)}.tr-lote span{font-size:14.5px;font-weight:600;color:var(--ink-2)}
+.tr-lote.feito{background:var(--brand-soft);border-color:#D3E3CB}
+.tr-lote-sel{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--brand-dk);color:#fff;border-radius:16px;padding:12px 14px 12px 18px;margin:0 0 12px}
+.tr-lote-sel small{display:block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.75}
+.tr-lote-sel b{font-size:21px}.tr-lote-sel .btn{flex:none;background:#fff;color:var(--brand-dk);border-color:#fff}
+.tr-conf-lote{margin:-4px 0 12px;text-align:center;font-size:19px;font-weight:800;color:var(--brand-dk)}
 .tr-slots{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .tr-slots li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .tr-slots li>b{min-width:64px;font-size:16px}
+.tr-ver{flex:1;min-width:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.tr-ver>b{min-width:64px;font-size:16px}.tr-ver>span{flex:1;min-width:120px;font-size:15px;font-weight:600;color:var(--ink-2)}
+.tr-ver>span b{color:var(--brand-dk);font-size:17px}.tr-ver>span small{display:block;font-size:12.5px;color:#8A5A0B;font-weight:700}
+.tr-ver>i{font-style:normal;font-size:13px;font-weight:800;color:var(--brand);white-space:nowrap}
+.tr-slots li.aberto{border:2px solid var(--brand);border-bottom-left-radius:4px;border-bottom-right-radius:4px}
+.tr-slots li.tr-dieta{display:block;border:2px solid var(--brand);border-top:0;margin-top:-10px;border-top-left-radius:4px;border-top-right-radius:4px;background:var(--card,#fff);padding:12px}
+.tr-dieta-t{margin:0 0 6px;font-weight:800;color:var(--brand-dk)}
 .tr-slots li>span{flex:1;min-width:120px;font-size:15px;font-weight:600;color:var(--ink-2)}
 .tr-slots li>span b{color:var(--brand-dk);font-size:17px}
 .tr-slots li>span small{display:block;font-size:12.5px;color:#8A5A0B;font-weight:700}
@@ -224,6 +239,6 @@ input.data::-webkit-date-and-time-value{text-align:left}
   <button data-v="trato" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/></svg>Trato</button>
   <button data-v="sobras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9h19l-2 9.5a1.5 1.5 0 0 1-1.5 1.2H6a1.5 1.5 0 0 1-1.5-1.2Z"/><path d="M5 9c.8-2.6 3.6-4.5 7-4.5s6.2 1.9 7 4.5"/></svg>Sobras</button>
 </div></nav>
-<script type="module" src="app.js?v=20261214-0938"></script>
+<script type="module" src="app.js?v=20261214-0958"></script>
 </body>
 </html>

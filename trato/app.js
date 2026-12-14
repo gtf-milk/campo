@@ -65,7 +65,8 @@ let cf = { nome: '', outro: false, outroTxt: '', pin1: '', pin2: '' }; // formul
 // ---------- trato: tabela de arraçoamento (travada) ----------
 const tabelaTrato = () => TRATO_PADRAO;
 const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
-function loteAtual() { const tab = tabelaTrato(); return tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)]; }
+let loteSel = null; // o tratador escolhe o lote toda vez (o app não abre com lote marcado, para não salvar no lote errado)
+function loteAtual() { const tab = tabelaTrato(); return tab.lotes[Math.min(loteSel ?? 0, tab.lotes.length - 1)]; }
 function tratosDe() { return { n: 1, outro: false }; } // um trato por dia: o trato leva o dia inteiro do lote
 function vacasDe(l) {
   const v = Math.round(+ler(K_TVACAS, {})[l.aba]);
@@ -97,18 +98,44 @@ function estadoTrato(l) {
   const N = NT(l), slots = slotsDe(l), feitos = slots.filter(x => x.t).map(x => x.t).sort((a, b) => (a.em < b.em ? -1 : 1));
   return { N, slots, ultimo: feitos[feitos.length - 1] || null, prox: slots.find(x => !x.t) || null };
 }
+function telaEscolherLote(tab) {
+  const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
+  return `
+  <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
+  <section class="card">${tit('cocho', 'Qual lote você vai tratar?')}
+    <p class="dica" style="margin:0 0 10px">Toque no lote. Depois conte as vacas e salve.</p>
+    <div class="tr-lotes">${tab.lotes.map((x, i) => { const e = estadoTrato(x), f = e.slots.filter(y => y.t).length;
+      return `<button class="tr-lote ${f === e.N ? 'feito' : ''}" data-lote="${i}"><b>${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}</b><span>${e.slots.map(y => `${e.N > 1 ? turnoNome(y.k, e.N) + ': ' : ''}${y.t ? `✓ ${y.t.vacas} vacas` : 'falta'}`).join(' · ')}</span></button>`; }).join('')}</div>
+  </section>
+  ${cartaoEnvio()}
+  <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.</span></p>`;
+}
+function dietaTrato(l, t, N) { // tabela do trato salvo (abre só quando o tratador toca nele)
+  const vacas = t.vacas, n = t.n || N, tot = l.itens.reduce((s2, i) => s2 + i.kg, 0);
+  return `<p class="tr-dieta-t">${N > 1 ? turnoDe(t) + ' · ' : ''}${vacas} vacas · ${esc(l.dieta || nomeLote(l))}</p>
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${n > 1 ? 'Este trato' : 'Trato do lote'}</th></tr></thead><tbody>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg((i.kg * vacas) / n)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg((tot * vacas) / n)}</td></tr>
+    </tbody></table>
+    <p class="dica" style="margin:8px 0 0">${n > 1 ? `São ${n} tratos por dia: cada trato leva esta quantidade, como na planilha do Paulo.` : 'A conta já está feita: kg/vaca/dia × nº de vacas.'}</p>`;
+}
+let trVer = null; // trato salvo com a dieta aberta
 function telaTrato() {
-  const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
+  const tab = tabelaTrato();
+  if (loteSel == null || !tab.lotes[loteSel]) return telaEscolherLote(tab);
+  const li = loteSel, l = tab.lotes[li];
   const { N, slots, ultimo, prox } = estadoTrato(l);
   const alt = trAlt && tratosReg[trAlt.id] && !tratosReg[trAlt.id].cancelado ? tratosReg[trAlt.id] : null;
   const canc = trConf && trConf.tipo === 'cancelar' && tratosReg[trConf.id] && !tratosReg[trConf.id].cancelado ? tratosReg[trConf.id] : null;
   const digitando = !alt && !canc && !!prox && (trForm.k === prox.k || !ultimo);
   if (digitando && trForm.k !== prox.k) trForm = { k: prox.k, v: '', conf: false };
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
+  const verT = trVer && slots.some(x => x.t && x.t.id === trVer) && !digitando && !alt && !canc ? trVer : null;
   const lista = `<section class="card">${tit('cocho', N > 1 ? `Tratos de hoje · ${N} por dia` : 'Trato de hoje')}
-    <ul class="tr-slots">${slots.map(x => `<li class="${x.t ? 'ok' : digitando && prox.k === x.k ? 'agora' : ''}"><b>${turnoNome(x.k, N)}</b>${x.t
-      ? `<span>✓ <b>${x.t.vacas}</b> vacas · ${hhmm(x.t.em)}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}</span><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button>`
-      : `<span class="falta">${digitando && prox.k === x.k ? 'contando agora' : 'ainda não'}</span>`}</li>`).join('')}</ul>
+    <ul class="tr-slots">${slots.map(x => x.t
+      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> vacas · ${hhmm(x.t.em)}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button></li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
+      : `<li class="${digitando && prox.k === x.k ? 'agora' : ''}"><b>${turnoNome(x.k, N)}</b><span class="falta">${digitando && prox.k === x.k ? 'contando agora' : 'ainda não'}</span></li>`).join('')}</ul>
+    ${ultimo && !verT && !digitando && !alt && !canc ? `<p class="dica" style="margin:10px 0 0">Toque no trato salvo para abrir a dieta.</p>` : ''}
     ${!digitando && !alt && !canc && prox && ultimo ? `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-proximo">${fazerTxt(prox.k, N)}</button>` : ''}
   </section>`;
   let meio = '';
@@ -126,30 +153,19 @@ function telaTrato() {
   else if (digitando && trForm.conf && vacasDig()) {
     const v = vacasDig(), u = trAnterior(l.aba, new Date().toISOString());
     meio = `<section class="card conf" id="conf"><p class="conf-t">Está certo?</p>
-    <p class="tr-num"><b>${v}</b> vacas</p><p class="dica" style="margin:-4px 0 12px;text-align:center">${esc(nomeLote(l))}${N > 1 ? ` · ${turnoNome(prox.k, N)}` : ''}</p>
+    <p class="tr-num"><b>${v}</b> vacas</p><p class="tr-conf-lote">${esc(nomeLote(l))}${N > 1 ? ` · ${turnoNome(prox.k, N)}` : ''}</p>
     ${longe(v, u) ? `<div class="aviso" style="margin:0 0 12px">No último trato deste lote foram <b>${u.vacas} vacas</b>. Confira a contagem.</div>` : ''}
     <div class="row"><button class="btn lin" data-act="tr-nao">Corrigir</button><button class="btn pri" data-act="tr-sim">Sim, salvar</button></div></section>`;
   } else if (digitando) meio = `<section class="card">${tit('cocho', N > 1 ? `${turnoNome(prox.k, N)}: quantas vacas tem no lote?` : 'Quantas vacas tem no lote?')}
     <p class="dica" style="margin:0 0 10px">Conte as vacas e digite o número. A dieta aparece depois de salvar.</p>
     <div class="tr-dig"><input class="num" id="tr-vacas" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(trForm.v)}" aria-label="Número de vacas"><span>vacas</span></div>
     ${ultimo ? `<div class="row" style="margin-top:12px"><button class="btn lin" data-act="tr-voltar">Voltar</button><button class="btn pri" data-act="tr-salvar">Salvar</button></div>` : `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-salvar">Salvar</button>`}</section>`;
-  const fechada = digitando || alt || canc || !ultimo;
-  const dieta = fechada ? `<section class="card tr-fechada">${ic('cadeado')}<p>A dieta aparece aqui<br>depois de salvar o número de vacas.</p></section>` : (() => {
-    const vacas = ultimo.vacas, n = ultimo.n || N, tot = l.itens.reduce((t, i) => t + i.kg, 0);
-    return `<section class="card">${tit('trato', `${N > 1 ? turnoDe(ultimo) + ' · ' : ''}${ultimo.vacas} vacas`)}
-    <p class="dica" style="margin:0 0 8px">${esc(l.dieta || nomeLote(l))}</p>
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${n > 1 ? 'Este trato' : 'Trato do lote'}</th></tr></thead><tbody>
-      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg((i.kg * vacas) / n)}</td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg((tot * vacas) / n)}</td></tr>
-    </tbody></table>
-    <p class="dica">${n > 1 ? `São ${n} tratos por dia: cada trato leva esta quantidade (o dia todo dá ${fmtKg(tot * vacas)} kg), como na planilha do Paulo.` : 'A conta já está feita: kg/vaca/dia × nº de vacas.'}</p></section>`;
-  })();
   return `
   <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
-  <div class="lotes">${tab.lotes.map((x, i) => { const e = estadoTrato(x), f = e.slots.filter(y => y.t).length; return `<button class="chip ${f === e.N ? 'feito' : ''}" data-lote="${i}" aria-pressed="${i === li}">${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}${f && f < e.N ? ` · ${f}/${e.N}` : ''}</button>`; }).join('')}</div>
+  <div class="tr-lote-sel"><span><small>Lote</small><b>${esc(nomeLote(l))}</b></span><button class="btn lin" data-act="tr-trocar">Trocar lote</button></div>
   ${lista}
   ${meio}
-  ${dieta}
+  ${digitando || alt || canc ? `<section class="card tr-fechada">${ic('cadeado')}<p>A dieta abre depois de salvar o número de vacas.</p></section>` : ''}
   ${cartaoEnvio()}
   <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.</span></p>`;
 }
@@ -418,7 +434,7 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
   if (d.cfnome) { cf.nome = d.cfnome; cf.outro = false; render(); return; }
-  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return; }
+  if (d.lote != null && d.lote !== '') { trVer = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
   if (d.ttr) {
@@ -484,6 +500,8 @@ document.addEventListener('click', async e => {
     case 'tr-salvar': { if (!vacasDig()) { toast('Digite o número de vacas do lote.'); $('#tr-vacas')?.focus(); return; } trForm.conf = true; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return; }
     case 'tr-proximo': { const e = estadoTrato(loteAtual()); if (e.prox) trForm = { k: e.prox.k, v: '', conf: false }; render(); setTimeout(() => { const i = $('#tr-vacas'); if (i) { i.focus(); i.select(); } }, 50); return; }
     case 'tr-voltar': trForm = { k: null, v: '', conf: false }; render(); return;
+    case 'tr-ver': trVer = trVer === d.id ? null : d.id; render(); return;
+    case 'tr-trocar': trVer = null; loteSel = null; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return;
     case 'tr-alterar': trAlt = { id: d.id, v: '', conf: false }; trForm = { k: null, v: '', conf: false }; trConf = null; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
     case 'tr-alt-voltar': trAlt = null; render(); return;
     case 'tr-alt-nao': trAlt.conf = false; render(); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
@@ -505,7 +523,7 @@ document.addEventListener('click', async e => {
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
       tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: e.prox.k, turno, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
       if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
-      setVacas(vacas); trConf = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); toast(nT > 1 ? `${turno}: salvo ✓` : 'Trato salvo ✓'); return;
+      setVacas(vacas); trConf = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); trVer = null; toast(nT > 1 ? `${turno}: salvo ✓ Toque nele para ver a dieta.` : 'Trato salvo ✓ Toque nele para ver a dieta.'); return;
     }
     case 'tr-cancelar-sim': { const t = tratosReg[trConf.id]; t.cancelado = { em: new Date().toISOString() }; gravar(K_TRREG, tratosReg); trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); toast('Trato cancelado. Fica registrado.'); return; }
   }
@@ -529,6 +547,12 @@ if ('serviceWorker' in navigator) {
     if (ocioso()) recarregar(); else pendente = true;
   });
 }
+let escondidoEm = 0; // voltou para o app depois de um tempo: pede o lote de novo
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { escondidoEm = Date.now(); return; }
+  const a = document.activeElement, digitando = a && /^(INPUT|TEXTAREA)$/.test(a.tagName);
+  if (view === 'trato' && loteSel != null && escondidoEm && Date.now() - escondidoEm > 15 * 60 * 1000 && !digitando && !$('#conf')) { loteSel = null; trForm = { k: null, v: '', conf: false }; trAlt = null; trConf = null; render(); scrollTo(0, 0); }
+});
 document.addEventListener('visibilitychange', () => { // virou o dia com o app aberto
   if (document.visibilityState === 'visible' && view === 'sobras' && sb.dia !== hoje() && sb.form && sb.form._herdado && !sobRasc[sb.dia] && !sobras[sb.dia]) { sb.dia = hoje(); sb.form = null; render(); }
 });
