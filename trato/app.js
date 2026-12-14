@@ -105,9 +105,12 @@ function estadoTrato(l) {
   const N = NT(l), slots = slotsDe(l), feitos = slots.filter(x => x.t).map(x => x.t).sort((a, b) => (a.em < b.em ? -1 : 1));
   return { N, slots, ultimo: feitos[feitos.length - 1] || null, prox: slots.find(x => !x.t) || null };
 }
+const diaHoje = () => { const d = new Date(); return `${SEMANA_L[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]}`; };
+const faixaDia = () => `<p class="tr-dia">${ic('calendario')}<span>Hoje · <b>${diaHoje()}</b></span></p>`;
 function telaEscolherLote(tab) {
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
   return `
+  ${faixaDia()}
   <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
   <section class="card">${tit('cocho', 'Qual lote você vai tratar?')}
     <p class="dica" style="margin:0 0 10px">Toque no lote. Depois conte as vacas e salve.</p>
@@ -236,6 +239,7 @@ function telaTrato() {
     <div class="tr-dig"><input class="num" id="tr-vacas" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(trForm.v)}" aria-label="Número de vacas"><span>vacas</span></div>
     ${ultimo ? `<div class="row" style="margin-top:12px"><button class="btn lin" data-act="tr-voltar">Voltar</button><button class="btn pri" data-act="tr-salvar">Salvar</button></div>` : `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-salvar">Salvar</button>`}</section>`;
   return `
+  ${faixaDia()}
   <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
   <div class="tr-lote-sel"><span><small>Lote</small><b>${esc(nomeLote(l))}</b></span><button class="btn lin" data-act="tr-trocar">Trocar lote</button></div>
   ${lista}
