@@ -392,7 +392,7 @@ try { localStorage.removeItem(K_TRATO); } catch {}
 const nomeLote = l => l.aba.replace(/^lote\s*/i, 'Lote ').replace(/\s+/g, ' ').toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase()).replace(/\bCcs\b/, 'CCS');
 const fmtKg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: v < 100 ? 2 : 1, maximumFractionDigits: v < 100 ? 2 : 1 });
 function loteAtual() { const tab = tabelaTrato(); return tab.lotes[Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1)]; }
-function tratosDe() { return { n: 1, outro: false }; } // um trato por dia: o trato leva o dia inteiro do lote
+function tratosDe(l) { return { n: Math.max(1, Math.round(+(l && l.tratos) || 1)), outro: false }; } // nº de tratos por dia: vem da planilha do Paulo (travado)
 function vacasDe(l) {
   const v = Math.round(+ler(K_TVACAS, {})[l.aba]);
   return v >= 1 ? Math.min(999, v) : l.vacas[Math.floor(l.vacas.length / 2)] || 1;
@@ -415,7 +415,8 @@ function telaTrato() {
   </section>
   <section class="card">
     <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas</b></p>
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Trato do lote</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
+    ${nT > 1 ? `<p class="dica" style="margin:-4px 0 8px">Planilha do Paulo: <b>${nT} tratos por dia</b>${nT === 2 ? ' (manhã e tarde)' : ''}. Cada trato leva a coluna "Por trato".</p>` : ''}
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${nT > 1 ? 'Por trato' : 'Trato do lote'}</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
       ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td>${nT > 1 ? `<td>${fmtKg(i.kg * vacas)}</td>` : ''}</tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td>${nT > 1 ? `<td>${fmtKg(tot * vacas)}</td>` : ''}</tr>
     </tbody></table>
@@ -664,13 +665,16 @@ function sbPlano(dias) {
 }
 function trPlano(trs) { // tratos novos e os que foram cancelados depois
   const novos = [], cancel = [];
-  for (const t of Object.values(trs || {})) { const c = tratosReg[t.id]; if (!c) novos.push(t); else if (t.cancelado && !c.cancelado) cancel.push(t); }
-  return { novos, cancel };
+  const marca = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
+  const altera = [];
+  for (const t of Object.values(trs || {})) { const c = tratosReg[t.id]; if (!c) novos.push(t); else if (t.cancelado && !c.cancelado) cancel.push(t); else if (marca(t) > marca(c)) altera.push(t); }
+  return { novos, cancel, altera };
 }
 function sbImpHtml() {
   if (!sbImp) return `<div class="row" style="margin-bottom:12px"><label class="btn lin full imp-trat" for="sb-imp">${ic('importar')}Importar tratos e sobras de um tratador</label><input type="file" id="sb-imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>`;
-  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length), tp = sbImp.tr, temTr = tp.novos.length || tp.cancel.length;
-  const trTxt = temTr ? `<li><span>Tratos</span><b>${tp.novos.filter(t => !t.cancelado).length} confirmados${tp.cancel.length || tp.novos.some(t => t.cancelado) ? ` · ${tp.cancel.length + tp.novos.filter(t => t.cancelado).length} cancelados` : ''}</b></li>` : '';
+  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length), tp = sbImp.tr, temTr = tp.novos.length || tp.cancel.length || (tp.altera || []).length;
+  const trTxt = temTr ? (() => { const c = tp.novos.filter(t => !t.cancelado).length, x = tp.cancel.length + tp.novos.filter(t => t.cancelado).length, a = (tp.altera || []).length;
+    return `<li><span>Tratos</span><b>${[c ? `${c} confirmados` : '', x ? `${x} cancelados` : '', a ? `${a} com nº de vacas alterado` : ''].filter(Boolean).join(' · ')}</b></li>`; })() : '';
   const dd = s => { const d = deIso(s); return `${d.getDate()}/${pad(d.getMonth() + 1)}`; };
   return `<div class="card conf" id="conf"><p class="conf-t">Sobras enviadas por ${esc(sbImp.tratador || 'tratador')}</p>
     ${mudam.length || temTr ? `<ul class="conf-l">${trTxt}${mudam.map(x => `<li><span>${dd(x.dia)}</span><b>${x.novos.length ? `entra ${x.novos.map(nomeLt).join(', ')}` : ''}${x.novos.length && x.trocas.length ? ' · ' : ''}${x.trocas.length ? `<s>troca</s> ${x.trocas.map(nomeLt).join(', ')}` : ''}${x.rasc ? '<br><small style="color:var(--warn)">você tem alteração não salva neste dia</small>' : ''}</b></li>`).join('')}</ul>
@@ -681,7 +685,7 @@ function sbImpHtml() {
 function sbImportar() {
   const agora = new Date().toISOString(), t = sbImp.tratador || 'tratador';
   let nd = 0, nt = 0;
-  for (const t of [...sbImp.tr.novos, ...sbImp.tr.cancel]) { tratosReg[t.id] = t; nt++; }
+  for (const t of [...sbImp.tr.novos, ...sbImp.tr.cancel, ...(sbImp.tr.altera || [])]) { tratosReg[t.id] = t; nt++; }
   if (nt && !gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
   for (const x of sbImp.plano) {
     if (!x.novos.length && !x.trocas.length) continue;
@@ -755,7 +759,8 @@ function telaRelatorio() {
   ${R.tratos && R.tratos.length ? `<section class="card">${tit('cocho', 'Tratos confirmados')}
     <table class="tab"><thead><tr><th>Lote</th><th>Confirmados</th><th>Faltaram</th></tr></thead><tbody>
     ${R.tratos.map(t => `<tr><td>${esc(t.nome)}</td><td>${t.conf} de ${t.esp}</td><td class="b" style="${t.esp - t.conf ? 'color:#C62828' : ''}">${t.esp - t.conf || '—'}</td></tr>`).join('')}</tbody></table>
-    <p class="dica">Conta desde o primeiro trato confirmado no app dos tratadores, até ontem.</p></section>` : ''}
+    <p class="dica">Conta desde o primeiro trato confirmado no app dos tratadores, até ontem. Alta e Primíparas: 2 tratos por dia, como na planilha do Paulo.</p>
+    ${R.mudancas && R.mudancas.length ? `<p class="mut" style="font-weight:700;margin:12px 0 4px">Alterado depois de salvar</p><ul class="est-movs rel-bx">${R.mudancas.map(m => `<li><span>${dmR(m.dia)}</span><span>${esc(m.lote)} · ${esc(m.turno)}: <b>${esc(m.txt)}</b>${m.tratador ? ` · ${esc(m.tratador)}` : ''} <small class="mut">às ${new Date(m.em).toTimeString().slice(0, 5)}</small></span></li>`).join('')}</ul>` : ''}</section>` : ''}
   <section class="card">${tit('tratador', 'Quem anotou')}
     <table class="tab"><thead><tr><th>Tratador</th><th>Dias</th><th>Lotes pesados</th></tr></thead><tbody>
     ${qs.map(([nm, q]) => `<tr><td>${esc(nm)}</td><td>${q.dias}</td><td>${q.lotes}</td></tr>`).join('')}</tbody></table>

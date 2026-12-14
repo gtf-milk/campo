@@ -131,11 +131,11 @@ export async function gerarSobras(sobras, lotes, opts = {}) {
   const trs = Object.values(opts.tratos || {}).sort((a, b) => (a.dia + a.em < b.dia + b.em ? -1 : 1));
   if (trs.length) {
     const wt = wb.addWorksheet('TRATOS CONFIRMADOS', { views: [{ showGridLines: false }], properties: { tabColor: { argb: 'FF8A4B22' } } });
-    const cab = ['DATA', 'HORA', 'LOTE', 'TRATO', 'VACAS', 'TOTAL (KG)', 'TRATADOR', 'SITUAÇÃO'], larg = [11, 8, 26, 9, 9, 12, 16, 22];
+    const cab = ['DATA', 'HORA', 'LOTE', 'TRATO', 'VACAS', 'TOTAL (KG)', 'TRATADOR', 'SITUAÇÃO'], larg = [11, 8, 26, 12, 9, 12, 16, 30];
     cab.forEach((t, j) => { const c = wt.getCell(1, j + 1); c.value = t; c.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4B2E1A' } }; c.alignment = { horizontal: 'center' }; wt.getColumn(j + 1).width = larg[j]; });
     trs.forEach((t, i) => {
       const r = i + 2, d = new Date(t.em), [a, m, dd] = t.dia.split('-').map(Number);
-      const vals = [new Date(Date.UTC(a, m - 1, dd)), `${pad(d.getHours())}:${pad(d.getMinutes())}`, t.lote || t.aba, `${t.ordem}º de ${t.n}`, t.vacas, t.total, t.tratador || '', t.cancelado ? `CANCELADO ${new Date(t.cancelado.em).toLocaleDateString('pt-BR')}` : 'confirmado'];
+      const vals = [new Date(Date.UTC(a, m - 1, dd)), `${pad(d.getHours())}:${pad(d.getMinutes())}`, t.lote || t.aba, t.turno || `${t.ordem}º de ${t.n}`, t.vacas, t.total, t.tratador || '', t.cancelado ? `CANCELADO ${new Date(t.cancelado.em).toLocaleDateString('pt-BR')}` : (t.alteracoes || []).length ? `confirmado · alterado ${t.alteracoes.map(x => `${x.antes}→${x.depois}`).join(', ')}` : 'confirmado'];
       vals.forEach((v, j) => { const c = wt.getCell(r, j + 1); c.value = v; c.border = BORDA; c.font = { name: 'Arial', size: 10, color: { argb: t.cancelado ? 'FF9A1B1B' : 'FF16252A' }, strike: !!t.cancelado && j < 6 }; c.alignment = { horizontal: j === 2 || j === 6 || j === 7 ? 'left' : 'center' }; });
       wt.getCell(r, 1).numFmt = 'dd/mm/yyyy'; wt.getCell(r, 6).numFmt = '#,##0.0';
     });

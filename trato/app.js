@@ -79,46 +79,76 @@ const tratosDoDia = (dia, aba) => Object.values(tratosReg).filter(t => t.dia ===
 const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const ordinal = n => `${n}º`;
 function trItens(l, vacas, nT) { return l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(((i.kg * vacas) / nT) * 100) / 100 })); }
-let trForm = { v: '', conf: false }; // nº de vacas digitado pelo tratador (a dieta só aparece depois de salvar)
-const vacasDig = () => { const v = parseInt(String(trForm.v).replace(/\D/g, ''), 10); return v >= 1 && v <= 999 ? v : null; };
-function ultimoTrato(aba) { // último trato salvo deste lote antes de hoje (para avisar número muito diferente)
-  return Object.values(tratosReg).filter(t => t.aba === aba && !t.cancelado && t.dia < hoje()).sort((a, b) => (a.dia + a.em < b.dia + b.em ? 1 : -1))[0] || null;
+// cada trato (manhã e tarde) é salvo com o nº de vacas que o tratador contou; a dieta só aparece depois de salvo
+const NT = l => Math.max(1, Math.round(+l.tratos || 1)); // nº de tratos por dia: vem da planilha do Paulo (travado)
+const turnoNome = (k, N) => N === 2 ? (k === 1 ? 'Manhã' : 'Tarde') : N === 1 ? 'Trato do dia' : `${k}º trato`;
+const turnoDe = t => t.turno || turnoNome(t.ordem || 1, t.n || 1);
+const fazerTxt = (k, N) => N === 2 ? (k === 1 ? 'Fazer o trato da manhã' : 'Fazer o trato da tarde') : `Fazer o ${k}º trato`;
+let trForm = { k: null, v: '', conf: false }; // digitando o nº de vacas do trato k
+let trAlt = null; // { id, v, conf }: alterando o nº de vacas de um trato já salvo (fica registrado)
+const soNum = v => { const x = parseInt(String(v).replace(/\D/g, ''), 10); return x >= 1 && x <= 999 ? x : null; };
+const vacasDig = () => soNum(trForm.v);
+function trAnterior(aba, ate) { // último trato salvo deste lote antes de "ate" (para avisar número muito diferente)
+  return Object.values(tratosReg).filter(t => t.aba === aba && !t.cancelado && t.em < ate).sort((a, b) => (a.em < b.em ? 1 : -1))[0] || null;
+}
+const longe = (v, u) => !!u && Math.abs(v - u.vacas) > Math.max(3, u.vacas * 0.25);
+function slotsDe(l) { const N = NT(l), feitos = tratosDoDia(hoje(), l.aba); return Array.from({ length: N }, (_, i) => ({ k: i + 1, t: feitos.find(t => (t.ordem || 1) === i + 1) || null })); }
+function estadoTrato(l) {
+  const N = NT(l), slots = slotsDe(l), feitos = slots.filter(x => x.t).map(x => x.t).sort((a, b) => (a.em < b.em ? -1 : 1));
+  return { N, slots, ultimo: feitos[feitos.length - 1] || null, prox: slots.find(x => !x.t) || null };
 }
 function telaTrato() {
   const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
-  const feitos = tratosDoDia(hoje(), l.aba), feito = feitos[feitos.length - 1] || null;
+  const { N, slots, ultimo, prox } = estadoTrato(l);
+  const alt = trAlt && tratosReg[trAlt.id] && !tratosReg[trAlt.id].cancelado ? tratosReg[trAlt.id] : null;
+  const canc = trConf && trConf.tipo === 'cancelar' && tratosReg[trConf.id] && !tratosReg[trConf.id].cancelado ? tratosReg[trConf.id] : null;
+  const digitando = !alt && !canc && !!prox && (trForm.k === prox.k || !ultimo);
+  if (digitando && trForm.k !== prox.k) trForm = { k: prox.k, v: '', conf: false };
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
-  let topo = '';
-  if (feito && trConf && trConf.tipo === 'cancelar') topo = `<section class="card conf" id="conf"><p class="conf-t">Corrigir o número de vacas?</p>
-    <p class="dica" style="margin:0 0 12px">O trato das ${hhmm(feito.em)} com <b>${feito.vacas} vacas</b> sai da conta e você digita o número certo.</p>
-    <div class="row"><button class="btn lin" data-act="tr-nao">Voltar</button><button class="btn pri" data-act="tr-cancelar-sim">Sim, corrigir</button></div></section>`;
-  else if (feito) topo = `<section class="card tr-salvo"><div class="tr-salvo-cab"><b>✓ Trato salvo</b><span>hoje às ${hhmm(feito.em)}</span></div>
-    <p class="tr-num"><b>${feito.vacas}</b> vacas</p>
-    <button class="btn lin full" data-act="tr-cancelar" data-id="${feito.id}">Errou o número? Corrigir</button></section>`;
-  else if (trForm.conf && vacasDig()) {
-    const v = vacasDig(), u = ultimoTrato(l.aba), longe = u && Math.abs(v - u.vacas) > Math.max(3, u.vacas * 0.25);
-    topo = `<section class="card conf" id="conf"><p class="conf-t">Está certo?</p>
-    <p class="tr-num"><b>${v}</b> vacas</p><p class="dica" style="margin:-4px 0 12px;text-align:center">${esc(nomeLote(l))}</p>
-    ${longe ? `<div class="aviso" style="margin:0 0 12px">No último trato deste lote foram <b>${u.vacas} vacas</b>. Confira a contagem.</div>` : ''}
+  const lista = `<section class="card">${tit('cocho', N > 1 ? `Tratos de hoje · ${N} por dia` : 'Trato de hoje')}
+    <ul class="tr-slots">${slots.map(x => `<li class="${x.t ? 'ok' : digitando && prox.k === x.k ? 'agora' : ''}"><b>${turnoNome(x.k, N)}</b>${x.t
+      ? `<span>✓ <b>${x.t.vacas}</b> vacas · ${hhmm(x.t.em)}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}</span><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button>`
+      : `<span class="falta">${digitando && prox.k === x.k ? 'contando agora' : 'ainda não'}</span>`}</li>`).join('')}</ul>
+    ${!digitando && !alt && !canc && prox && ultimo ? `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-proximo">${fazerTxt(prox.k, N)}</button>` : ''}
+  </section>`;
+  let meio = '';
+  if (canc) meio = `<section class="card conf" id="conf"><p class="conf-t">Cancelar o trato ${N > 1 ? `da ${turnoDe(canc).toLowerCase()} ` : ''}(${canc.vacas} vacas, ${hhmm(canc.em)})?</p>
+    <p class="dica" style="margin:0 0 12px">Só se esse trato não foi feito ou foi salvo no lote errado. Fica registrado para o Ivonei.</p>
+    <div class="row"><button class="btn lin" data-act="tr-nao">Voltar</button><button class="btn perigo" data-act="tr-cancelar-sim">Sim, cancelar</button></div></section>`;
+  else if (alt && trAlt.conf) meio = `<section class="card conf" id="conf"><p class="conf-t">Alterar ${N > 1 ? `o trato da ${turnoDe(alt).toLowerCase()}` : 'o trato'}?</p>
+    <p class="tr-num tr-de"><s>${alt.vacas}</s> → <b>${soNum(trAlt.v)}</b> vacas</p><p class="dica" style="margin:-4px 0 12px;text-align:center">${esc(nomeLote(l))} · fica registrado que foi alterado</p>
+    <div class="row"><button class="btn lin" data-act="tr-alt-nao">Corrigir</button><button class="btn pri" data-act="tr-alt-sim">Sim, alterar</button></div></section>`;
+  else if (alt) meio = `<section class="card conf" id="conf"><p class="conf-t">Alterar o nº de vacas${N > 1 ? ` · ${turnoDe(alt)}` : ''}</p>
+    <p class="dica" style="margin:0 0 10px">Salvo: <b>${alt.vacas} vacas</b> às ${hhmm(alt.em)}. Digite o número certo. A alteração fica registrada.</p>
+    <div class="tr-dig"><input class="num" id="tr-alt" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(trAlt.v)}" aria-label="Número certo de vacas"><span>vacas</span></div>
+    <div class="row" style="margin-top:12px"><button class="btn lin" data-act="tr-alt-voltar">Voltar</button><button class="btn pri" data-act="tr-alt-salvar">Salvar</button></div>
+    <button class="lnk" data-act="tr-cancelar" data-id="${alt.id}">Não fiz este trato / salvei no lote errado</button></section>`;
+  else if (digitando && trForm.conf && vacasDig()) {
+    const v = vacasDig(), u = trAnterior(l.aba, new Date().toISOString());
+    meio = `<section class="card conf" id="conf"><p class="conf-t">Está certo?</p>
+    <p class="tr-num"><b>${v}</b> vacas</p><p class="dica" style="margin:-4px 0 12px;text-align:center">${esc(nomeLote(l))}${N > 1 ? ` · ${turnoNome(prox.k, N)}` : ''}</p>
+    ${longe(v, u) ? `<div class="aviso" style="margin:0 0 12px">No último trato deste lote foram <b>${u.vacas} vacas</b>. Confira a contagem.</div>` : ''}
     <div class="row"><button class="btn lin" data-act="tr-nao">Corrigir</button><button class="btn pri" data-act="tr-sim">Sim, salvar</button></div></section>`;
-  } else topo = `<section class="card">${tit('cocho', 'Quantas vacas tem no lote?')}
+  } else if (digitando) meio = `<section class="card">${tit('cocho', N > 1 ? `${turnoNome(prox.k, N)}: quantas vacas tem no lote?` : 'Quantas vacas tem no lote?')}
     <p class="dica" style="margin:0 0 10px">Conte as vacas e digite o número. A dieta aparece depois de salvar.</p>
     <div class="tr-dig"><input class="num" id="tr-vacas" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(trForm.v)}" aria-label="Número de vacas"><span>vacas</span></div>
-    <button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-salvar">Salvar</button></section>`;
-  const dieta = !feito ? `<section class="card tr-fechada">${ic('cadeado')}<p>A dieta deste lote aparece aqui<br>depois de salvar o número de vacas.</p></section>` : (() => {
-    const vacas = feito.vacas, tot = l.itens.reduce((t, i) => t + i.kg, 0);
-    return `<section class="card">${tit('trato', esc(l.dieta || nomeLote(l)))}
-    <p class="dica" style="margin:0 0 8px">Para <b>${vacas} vacas</b></p>
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>Trato do lote</th></tr></thead><tbody>
-      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(i.kg * vacas)}</td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(tot * vacas)}</td></tr>
+    ${ultimo ? `<div class="row" style="margin-top:12px"><button class="btn lin" data-act="tr-voltar">Voltar</button><button class="btn pri" data-act="tr-salvar">Salvar</button></div>` : `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-salvar">Salvar</button>`}</section>`;
+  const fechada = digitando || alt || canc || !ultimo;
+  const dieta = fechada ? `<section class="card tr-fechada">${ic('cadeado')}<p>A dieta aparece aqui<br>depois de salvar o número de vacas.</p></section>` : (() => {
+    const vacas = ultimo.vacas, n = ultimo.n || N, tot = l.itens.reduce((t, i) => t + i.kg, 0);
+    return `<section class="card">${tit('trato', `${N > 1 ? turnoDe(ultimo) + ' · ' : ''}${ultimo.vacas} vacas`)}
+    <p class="dica" style="margin:0 0 8px">${esc(l.dieta || nomeLote(l))}</p>
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${n > 1 ? 'Este trato' : 'Trato do lote'}</th></tr></thead><tbody>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg((i.kg * vacas) / n)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg((tot * vacas) / n)}</td></tr>
     </tbody></table>
-    <p class="dica">A conta já está feita: kg/vaca/dia × nº de vacas.</p></section>`;
+    <p class="dica">${n > 1 ? `São ${n} tratos por dia: cada trato leva esta quantidade (o dia todo dá ${fmtKg(tot * vacas)} kg), como na planilha do Paulo.` : 'A conta já está feita: kg/vaca/dia × nº de vacas.'}</p></section>`;
   })();
   return `
   <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
-  <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip ${tratosDoDia(hoje(), x.aba).length ? 'feito' : ''}" data-lote="${i}" aria-pressed="${i === li}">${tratosDoDia(hoje(), x.aba).length ? '✓ ' : ''}${esc(nomeLote(x))}</button>`).join('')}</div>
-  ${topo}
+  <div class="lotes">${tab.lotes.map((x, i) => { const e = estadoTrato(x), f = e.slots.filter(y => y.t).length; return `<button class="chip ${f === e.N ? 'feito' : ''}" data-lote="${i}" aria-pressed="${i === li}">${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}${f && f < e.N ? ` · ${f}/${e.N}` : ''}</button>`; }).join('')}</div>
+  ${lista}
+  ${meio}
   ${dieta}
   ${cartaoEnvio()}
   <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.</span></p>`;
@@ -212,7 +242,8 @@ function sbRascunho() {
   }, 300);
 }
 // envio para o Ivonei: um dia está pendente se nunca foi enviado ou se foi alterado depois do envio
-const mudouTrato = d => Object.values(tratosReg).some(t => t.dia === d && (!enviados[d] || (t.cancelado ? t.cancelado.em : t.em) > enviados[d]));
+const marcaTr = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
+const mudouTrato = d => Object.values(tratosReg).some(t => t.dia === d && (!enviados[d] || marcaTr(t) > enviados[d]));
 const pendentes = () => [...new Set([...Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])), ...Object.values(tratosReg).map(t => t.dia).filter(mudouTrato)])].sort();
 function sbEstado() {
   const r = sobras[sb.dia];
@@ -356,6 +387,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.classList.contains('pin')) { t.value = t.value.replace(/\D/g, '').slice(0, 4); return; }
   if (t.id === 'tr-vacas') { t.value = t.value.replace(/\D/g, '').slice(0, 3); trForm.v = t.value; return; }
+  if (t.id === 'tr-alt' && trAlt) { t.value = t.value.replace(/\D/g, '').slice(0, 3); trAlt.v = t.value; return; }
   if (t.id === 'cf-outro') { cf.outroTxt = t.value; const f = $('#cf-outro-falta'); if (f) f.hidden = !!t.value.trim(); return; }
   if (t.id === 't-tratos-n') {
     const v = parseInt(t.value.replace(/\D/g, ''), 10), l = loteAtual();
@@ -380,13 +412,14 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'aj-pin') $('[data-act="aj-entrar"]')?.click();
   if (e.target.id === 'tr-vacas') { e.preventDefault(); e.target.blur(); $('[data-act="tr-salvar"]')?.click(); }
+  if (e.target.id === 'tr-alt') { e.preventDefault(); e.target.blur(); $('[data-act="tr-alt-salvar"]')?.click(); }
 });
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
   if (d.cfnome) { cf.nome = d.cfnome; cf.outro = false; render(); return; }
-  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); trConf = null; trForm = { v: '', conf: false }; render(); scrollTo(0, 0); return; }
+  if (d.lote != null && d.lote !== '') { gravar(K_TLOTE, +d.lote); trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
   if (d.ttr) {
@@ -450,18 +483,32 @@ document.addEventListener('click', async e => {
     case 'sb-conf-nao': sb.conf = null; render(); return;
     case 'sb-enviar': enviar(b); return;
     case 'tr-salvar': { if (!vacasDig()) { toast('Digite o número de vacas do lote.'); $('#tr-vacas')?.focus(); return; } trForm.conf = true; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return; }
-    case 'tr-cancelar': trConf = { tipo: 'cancelar', id: d.id }; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
-    case 'tr-nao': { const volta = trForm.conf; trConf = null; trForm.conf = false; render(); if (volta) setTimeout(() => { const i = $('#tr-vacas'); if (i) { i.focus(); i.select(); } }, 40); return; }
-    case 'tr-sim': {
-      const l = loteAtual(), vacas = vacasDig(), nT = 1, feitos = tratosDoDia(hoje(), l.aba);
-      if (!vacas || feitos.length) { trForm = { v: '', conf: false }; render(); return; }
-      const itens = trItens(l, vacas, nT);
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
-      tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: feitos.length + 1, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
-      if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
-      setVacas(vacas); trConf = null; trForm = { v: '', conf: false }; render(); scrollTo(0, 0); toast('Trato salvo ✓'); return;
+    case 'tr-proximo': { const e = estadoTrato(loteAtual()); if (e.prox) trForm = { k: e.prox.k, v: '', conf: false }; render(); setTimeout(() => { const i = $('#tr-vacas'); if (i) { i.focus(); i.select(); } }, 50); return; }
+    case 'tr-voltar': trForm = { k: null, v: '', conf: false }; render(); return;
+    case 'tr-alterar': trAlt = { id: d.id, v: '', conf: false }; trForm = { k: null, v: '', conf: false }; trConf = null; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
+    case 'tr-alt-voltar': trAlt = null; render(); return;
+    case 'tr-alt-nao': trAlt.conf = false; render(); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
+    case 'tr-alt-salvar': { const t = tratosReg[trAlt.id], v = soNum(trAlt.v); if (!v) { toast('Digite o número certo de vacas.'); $('#tr-alt')?.focus(); return; } if (t && v === t.vacas) { toast('É o mesmo número que já está salvo.'); return; } trAlt.conf = true; render(); return; }
+    case 'tr-alt-sim': {
+      const t = tratosReg[trAlt.id], v = soNum(trAlt.v); if (!t || !v) { trAlt = null; render(); return; }
+      const l = tabelaTrato().lotes.find(x => x.aba === t.aba) || loteAtual(), agora = new Date().toISOString(), velho = JSON.parse(JSON.stringify(t));
+      t.alteracoes = [...(t.alteracoes || []), { em: agora, antes: t.vacas, depois: v }]; t.vacas = v; t.itens = trItens(l, v, t.n || NT(l));
+      t.total = Math.round(t.itens.reduce((s2, i) => s2 + i.kg, 0) * 100) / 100; t.alteradoEm = agora;
+      if (!gravar(K_TRREG, tratosReg)) { tratosReg[t.id] = velho; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      trAlt = null; render(); toast('Alterado ✓ Fica registrado.'); return;
     }
-    case 'tr-cancelar-sim': { const t = tratosReg[trConf.id]; t.cancelado = { em: new Date().toISOString() }; gravar(K_TRREG, tratosReg); trConf = null; trForm = { v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); toast('Digite o número certo de vacas.'); return; }
+    case 'tr-cancelar': trConf = { tipo: 'cancelar', id: d.id }; trAlt = null; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return;
+    case 'tr-nao': { const volta = trForm.conf && !trConf; const t = trConf && tratosReg[trConf.id]; trConf = null; trForm.conf = false; if (t && !volta) trAlt = { id: t.id, v: '', conf: false }; render(); if (volta) setTimeout(() => { const i = $('#tr-vacas'); if (i) { i.focus(); i.select(); } }, 50); return; }
+    case 'tr-sim': {
+      const l = loteAtual(), vacas = vacasDig(), e = estadoTrato(l), nT = e.N, feitos = tratosDoDia(hoje(), l.aba);
+      if (!vacas || !e.prox) { trForm = { k: null, v: '', conf: false }; render(); return; }
+      const itens = trItens(l, vacas, nT), turno = turnoNome(e.prox.k, nT);
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
+      tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: e.prox.k, turno, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
+      if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      setVacas(vacas); trConf = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); toast(nT > 1 ? `${turno}: salvo ✓` : 'Trato salvo ✓'); return;
+    }
+    case 'tr-cancelar-sim': { const t = tratosReg[trConf.id]; t.cancelado = { em: new Date().toISOString() }; gravar(K_TRREG, tratosReg); trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); toast('Trato cancelado. Fica registrado.'); return; }
   }
 });
 

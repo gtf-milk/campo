@@ -73,7 +73,7 @@ export function calcRel(sobras, lotes, de, ate, faixa, extra = {}) {
     for (const l of extra.tab.lotes) {
       let conf = 0, esp = 0; const faltas = [];
       for (const d of diasT) {
-        const c = trs.filter(t => t.dia === d && t.aba === l.aba), n = 1; // um trato por dia
+        const c = trs.filter(t => t.dia === d && t.aba === l.aba), n = Math.max(1, Math.round(+l.tratos || 1)); // nº de tratos/dia da planilha do Paulo
         conf += Math.min(c.length, n); esp += n;
         if (c.length < n) faltas.push({ dia: d, faltam: n - c.length });
       }
@@ -83,9 +83,18 @@ export function calcRel(sobras, lotes, de, ate, faixa, extra = {}) {
       if (nf) alertas.push({ t: 'falta', txt: `${nomeL}: ${nf === 1 ? '1 trato' : nf + ' tratos'} sem confirmação no app dos tratadores (${lista(faltas.map(f => f.dia))}).` });
     }
   }
+  // nº de vacas alterado (ou trato cancelado) pelo tratador depois de salvar: fica registrado
+  const mudancas = [];
+  for (const t of Object.values(extra.tratos || {})) {
+    if (!t || t.dia < de || t.dia > ate) continue;
+    const nomeL = t.lote || t.aba, turno = t.turno || (t.n > 1 ? `${t.ordem}º trato` : 'Trato do dia');
+    for (const a of t.alteracoes || []) mudancas.push({ dia: t.dia, em: a.em, lote: nomeL, turno, tratador: t.tratador || '', txt: `de ${a.antes} para ${a.depois} vacas` });
+    if (t.cancelado) mudancas.push({ dia: t.dia, em: t.cancelado.em, lote: nomeL, turno, tratador: t.tratador || '', txt: `trato de ${t.vacas} vacas cancelado` });
+  }
+  mudancas.sort((a, b) => (a.em < b.em ? -1 : 1));
   if (semNada.length) alertas.push({ t: 'falta', txt: `${semNada.length === 1 ? '1 dia' : semNada.length + ' dias'} sem nenhuma sobra anotada (${lista(semNada)}).` });
   for (const l of porLote) if (l.dias && l.dias < dias.length - semNada.length) alertas.push({ t: 'falta', txt: `${l.nome}: anotado em ${l.dias} de ${dias.length - semNada.length} dias com anotação.` });
-  return { de, ate, dias, faixa, porLote, quem, semNada, alertas, tratos };
+  return { de, ate, dias, faixa, porLote, quem, semNada, alertas, tratos, mudancas };
 }
 
 function carregar(src, global) {
@@ -187,6 +196,12 @@ export async function pdfRel(R) {
     cabe(30); y += 6; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('Tratos confirmados pelos tratadores', M, y); y += 6;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
     for (const t of R.tratos) { cabe(6); doc.setTextColor(...TINTA); doc.text(t.nome, M, y); doc.setTextColor(...(t.conf < t.esp ? VERM : CINZA)); doc.text(`${t.conf} de ${t.esp} confirmados`, M + 70, y); y += 5.5; }
+    if (R.mudancas && R.mudancas.length) {
+      cabe(12); y += 2; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.text('Alterações feitas pelos tratadores depois de salvar', M, y); y += 5;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+      for (const m of R.mudancas) { const h = new Date(m.em); const ls = doc.splitTextToSize(`${dm(m.dia)} ${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}  ${m.lote}, ${m.turno}: ${m.txt}${m.tratador ? ' (' + m.tratador + ')' : ''}`, W - 2 * M); cabe(ls.length * 4 + 1); doc.setTextColor(...AMB); doc.text(ls, M, y); y += ls.length * 4 + 0.6; }
+      doc.setFontSize(10);
+    }
   }
   // baixas do estoque fora do trato (estragou, bezerras, outro)
   if (R.baixas) {
