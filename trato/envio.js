@@ -37,6 +37,7 @@ const marcaS = r => r.alteradoEm || r.salvoEm || '';
 function docs() {
   const { tratos, sobras, tratador } = fonte(), out = {};
   for (const t of Object.values(tratos || {})) if (t && t.id) out['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || tratador, dia: t.dia, marca: marcaT(t), d: t };
+  for (const b of Object.values(fonte().baixas || {})) if (b && b.id) out['b_' + b.id] = { tipo: 'baixa', tratador: b.tratador || tratador, dia: b.dia, marca: (b.cancelado && b.cancelado.em) || b.em, d: b };
   for (const [dia, r] of Object.entries(sobras || {})) if (r && r.lotes && Object.keys(r.lotes).length) out[`s_${slug(r.tratador || tratador)}_${dia}`] = { tipo: 'sobra', tratador: r.tratador || tratador, dia, marca: marcaS(r), d: r };
   return out;
 }

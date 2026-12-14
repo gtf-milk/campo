@@ -144,6 +144,19 @@ export async function gerarSobras(sobras, lotes, opts = {}) {
       }
     }
   }
+  const bxs = Object.values(opts.baixas || {}).sort((a, b) => (a.em < b.em ? -1 : 1));
+  if (bxs.length) {
+    const wb2 = wb.addWorksheet('SAÍDAS DO ESTOQUE', { views: [{ showGridLines: false }], properties: { tabColor: { argb: 'FFB97A12' } } });
+    const cab = ['DATA', 'PRODUTO', 'QUANTO', 'MOTIVO', 'QUEM', 'SITUAÇÃO'], larg = [12, 22, 14, 24, 14, 16];
+    larg.forEach((w, i) => (wb2.getColumn(i + 1).width = w));
+    cab.forEach((t, j) => { const c = wb2.getCell(1, j + 1); c.value = t; c.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4B2E1A' } }; c.border = BORDA; });
+    bxs.forEach((x, i) => {
+      const [a, m, d] = x.dia.split('-').map(Number), un = x.un || {}, nm = un.t === 'bola' ? 'bolas' : un.t === 'saco' ? 'sacos' : un.t === 'kg' ? 'kg' : (un.nome || '');
+      const vals = [new Date(Date.UTC(a, m - 1, d)), x.prodNome || x.prod, `${String(x.qtd).replace('.', ',')} ${nm}`, x.motivo === 'outro' ? (x.motivoTxt || 'Outro') : x.motivo === 'bezerras' ? 'Foi para as bezerras' : 'Estragou', x.tratador || '', x.cancelado ? 'CANCELADO' : 'anotado'];
+      vals.forEach((v, j) => { const c = wb2.getCell(i + 2, j + 1); c.value = v; c.border = BORDA; c.font = { name: 'Arial', size: 10, strike: !!x.cancelado && j < 4 }; });
+      wb2.getCell(i + 2, 1).numFmt = 'dd/mm/yyyy';
+    });
+  }
   // tratos confirmados pelo tratador (aba que dá para ler)
   const trs = Object.values(opts.tratos || {}).sort((a, b) => (a.dia + a.em < b.dia + b.em ? -1 : 1));
   if (trs.length) {
@@ -166,6 +179,7 @@ export async function gerarSobras(sobras, lotes, opts = {}) {
     wd.getCell(lin, 1).value = k; wd.getCell(lin, 2).value = JSON.stringify(r); lin++;
   });
   for (const t of trs) { wd.getCell(lin, 1).value = 'T:' + t.id; wd.getCell(lin, 2).value = JSON.stringify(t); lin++; }
+  for (const b of Object.values(opts.baixas || {})) { wd.getCell(lin, 1).value = 'B:' + b.id; wd.getCell(lin, 2).value = JSON.stringify(b); lin++; }
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
@@ -178,14 +192,15 @@ export async function lerSobras(arq) {
   const wd = wb.getWorksheet('dados');
   if (!wd || String(wd.getCell('A1').value) !== MARCA) throw new Error('nao-e-sobras');
   const txt = c => { const v = c.value; return v == null ? '' : typeof v === 'object' && v.richText ? v.richText.map(x => x.text).join('') : String(v); };
-  const dias = {}, tratos = {};
+  const dias = {}, tratos = {}, baixas = {};
   for (let i = 2; i <= wd.rowCount; i++) {
     const k = txt(wd.getCell(i, 1)), j = txt(wd.getCell(i, 2));
     if (!j) continue;
     if (k.startsWith('T:')) { try { const t = JSON.parse(j); if (t && t.id && t.dia && t.aba) tratos[t.id] = t; } catch {} continue; }
+    if (k.startsWith('B:')) { try { const b = JSON.parse(j); if (b && b.id && b.dia && b.prod) baixas[b.id] = b; } catch {} continue; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
     try { const r = JSON.parse(j); if (r && r.lotes) dias[k] = r; } catch {}
   }
-  return { tratador: txt(wd.getCell('B1')), enviadaEm: txt(wd.getCell('C1')), dias, tratos };
+  return { tratador: txt(wd.getCell('B1')), enviadaEm: txt(wd.getCell('C1')), dias, tratos, baixas };
 }
 

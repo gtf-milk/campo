@@ -672,9 +672,10 @@ function trPlano(trs) { // tratos novos e os que foram cancelados depois
 }
 function sbImpHtml() {
   if (!sbImp) return `<div class="row" style="margin-bottom:12px"><label class="btn lin full imp-trat" for="sb-imp">${ic('importar')}Importar tratos e sobras de um tratador</label><input type="file" id="sb-imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>`;
-  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length), tp = sbImp.tr, temTr = tp.novos.length || tp.cancel.length || (tp.altera || []).length;
+  const p = sbImp.plano, mudam = p.filter(x => x.novos.length || x.trocas.length), tp = sbImp.tr, temTr = tp.novos.length || tp.cancel.length || (tp.altera || []).length || novasSaidas(sbImp.baixas);
   const trTxt = temTr ? (() => { const c = tp.novos.filter(t => !t.cancelado).length, x = tp.cancel.length + tp.novos.filter(t => t.cancelado).length, a = (tp.altera || []).length;
-    return `<li><span>Tratos</span><b>${[c ? `${c} confirmados` : '', x ? `${x} cancelados` : '', a ? `${a} com nº de vacas alterado` : ''].filter(Boolean).join(' · ')}</b></li>`; })() : '';
+    const nbx = novasSaidas(sbImp.baixas);
+    return `${c || x || a ? `<li><span>Tratos</span><b>${[c ? `${c} confirmados` : '', x ? `${x} cancelados` : '', a ? `${a} com nº de vacas alterado` : ''].filter(Boolean).join(' · ')}</b></li>` : ''}${nbx ? `<li><span>Saídas do estoque</span><b>${nbx}</b></li>` : ''}`; })() : '';
   const dd = s => { const d = deIso(s); return `${d.getDate()}/${pad(d.getMonth() + 1)}`; };
   return `<div class="card conf" id="conf"><p class="conf-t">Sobras enviadas por ${esc(sbImp.tratador || 'tratador')}</p>
     ${mudam.length || temTr ? `<ul class="conf-l">${trTxt}${mudam.map(x => `<li><span>${dd(x.dia)}</span><b>${x.novos.length ? `entra ${x.novos.map(nomeLt).join(', ')}` : ''}${x.novos.length && x.trocas.length ? ' · ' : ''}${x.trocas.length ? `<s>troca</s> ${x.trocas.map(nomeLt).join(', ')}` : ''}${x.rasc ? '<br><small style="color:var(--warn)">você tem alteração não salva neste dia</small>' : ''}</b></li>`).join('')}</ul>
@@ -683,9 +684,35 @@ function sbImpHtml() {
     : `<p class="dica" style="margin:0 0 12px">Nada novo: tudo o que veio já está igual no seu app.</p><button class="btn lin full" data-act="sb-imp-nao">Fechar</button>`}</div>`;
 }
 // junta o que veio de um tratador (planilha do WhatsApp ou envio automático pela internet)
+const novasSaidas = bxs => APP.id !== 'trato' ? 0 : Object.values(bxs || {}).filter(b => b.cancelado ? est.movs.some(m => m.id === 'tb_' + b.id) : !est.movs.some(m => m.id === 'tb_' + b.id)).length;
+function acertarSemPeso() { // saída que chegou sem peso: quando o produto ganha o peso da bola/saco, a baixa passa a contar
+  let mudou = false;
+  for (const m of est.movs) if (m.semPeso) { const kg = bxKg(m.prod, m.qtd, m.un); if (kg != null) { m.kg = kg; delete m.semPeso; mudou = true; } }
+  if (mudou) gravarEst();
+}
+function bxKg(prod, qtd, un) { // quilos da saída anotada pelo tratador (bola e saco pelo peso cadastrado no produto)
+  if (!un || !(qtd > 0)) return null;
+  if (un.t === 'kg') return qtd; if (un.t === 't') return qtd * 1000;
+  const u = unDe(prod); return u && u.t === un.t && n(u.kg) > 0 ? qtd * n(u.kg) : null;
+}
+function juntarBaixas(bxs, t) { // saídas do estoque anotadas no celular do tratador viram baixa no estoque
+  let nb = 0, mudou = false;
+  for (const b of Object.values(bxs || {})) {
+    const id = 'tb_' + b.id, i = est.movs.findIndex(m => m.id === id);
+    if (b.cancelado) { if (i >= 0) { est.movs.splice(i, 1); mudou = true; nb++; } continue; }
+    if (i >= 0) continue;
+    const kg = bxKg(b.prod, b.qtd, b.un);
+    est.movs.push({ id, prod: b.prod, tipo: 'baixa', motivo: b.motivo, ...(b.motivoTxt ? { motivoTxt: b.motivoTxt } : {}), data: b.dia, kg: kg ?? 0, qtd: b.qtd, un: b.un, ...(kg == null ? { semPeso: true } : {}), em: b.em, por: b.tratador || t, prodNome: b.prodNome, deTratador: true });
+    mudou = true; nb++;
+  }
+  if (mudou && !gravarEst()) return -1;
+  return nb;
+}
 function juntarTratador(imp, origem) {
   const agora = new Date().toISOString(), t = imp.tratador || 'tratador';
   let nd = 0, nt = 0;
+  const nb = APP.id === 'trato' ? juntarBaixas(imp.baixas, t) : 0;
+  if (nb < 0) return { erro: true, nd, nt };
   for (const tr of [...imp.tr.novos, ...imp.tr.cancel, ...(imp.tr.altera || [])]) { tratosReg[tr.id] = tr; nt++; }
   if (nt && !gravar(K_TRR, tratosReg)) return { erro: true, nd, nt };
   for (const x of imp.plano) {
@@ -700,7 +727,7 @@ function juntarTratador(imp, origem) {
     sobras[x.dia] = r; nd++;
   }
   if (nd && !gravar(K_SOB, sobras)) return { erro: true, nd, nt };
-  return { nd, nt };
+  return { nd, nt, nb };
 }
 const K_CAMPO = 'prod.campo.vistos.v1';
 const REGRA_CAMPO = `    // App dos tratadores (Trato GTF): o login dos tratadores so envia; quem ve producao e estoque le.
@@ -714,31 +741,31 @@ function chegouDoCampo(docs) { // envio automático dos celulares dos tratadores
   for (const [id, x] of Object.entries(docs || {})) {
     if (!x || !x.d || vistos[id] === x.marca) continue;
     const t = x.tratador || 'tratador', g = (porT[t] = porT[t] || { tratador: t, dias: {}, tratos: {}, ids: [] });
-    if (x.tipo === 'trato' && x.d.id) g.tratos[x.d.id] = x.d; else if (x.tipo === 'sobra' && x.dia) g.dias[x.dia] = x.d;
+    if (x.tipo === 'trato' && x.d.id) g.tratos[x.d.id] = x.d; else if (x.tipo === 'sobra' && x.dia) g.dias[x.dia] = x.d; else if (x.tipo === 'baixa' && x.d.id) (g.baixas = g.baixas || {})[x.d.id] = x.d;
     g.ids.push([id, x.marca]);
   }
   const msgs = [];
   for (const g of Object.values(porT)) {
-    const r = juntarTratador({ tratador: g.tratador, dias: g.dias, plano: sbPlano(g.dias), tr: trPlano(g.tratos) }, 'internet');
+    const r = juntarTratador({ tratador: g.tratador, dias: g.dias, baixas: g.baixas, plano: sbPlano(g.dias), tr: trPlano(g.tratos) }, 'internet');
     if (r.erro) return;
     for (const [id, m] of g.ids) vistos[id] = m;
-    if (r.nd || r.nt) msgs.push(`${g.tratador}: ${[r.nt ? (r.nt === 1 ? '1 trato' : r.nt + ' tratos') : '', r.nd ? (r.nd === 1 ? 'sobras de 1 dia' : `sobras de ${r.nd} dias`) : ''].filter(Boolean).join(' e ')}`);
+    if (r.nd || r.nt || r.nb) msgs.push(`${g.tratador}: ${[r.nt ? (r.nt === 1 ? '1 trato' : r.nt + ' tratos') : '', r.nd ? (r.nd === 1 ? 'sobras de 1 dia' : `sobras de ${r.nd} dias`) : '', r.nb ? (r.nb === 1 ? '1 saída do estoque' : r.nb + ' saídas do estoque') : ''].filter(Boolean).join(' e ')}`);
   }
   gravar(K_CAMPO, vistos);
   if (msgs.length) { renderSeguro(); toast(`Chegou pela internet · ${msgs.join(' · ')} ✓`); }
 }
 function sbImportar() {
-  const t = sbImp.tratador || 'tratador', { erro, nd, nt } = juntarTratador(sbImp);
+  const t = sbImp.tratador || 'tratador', { erro, nd, nt, nb: sbImp0nb } = juntarTratador(sbImp);
   if (erro) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
   sbImp = null; sb.form = null; render(); scrollTo(0, 0);
-  toast(`${t}: ${nd ? (nd === 1 ? '1 dia de sobras' : nd + ' dias de sobras') : ''}${nd && nt ? ' e ' : ''}${nt ? (nt === 1 ? '1 trato' : nt + ' tratos') : ''} ✓`);
+  const nb = sbImp0nb; toast(`${t}: ${[nd ? (nd === 1 ? '1 dia de sobras' : nd + ' dias de sobras') : '', nt ? (nt === 1 ? '1 trato' : nt + ' tratos') : '', nb ? (nb === 1 ? '1 saída do estoque' : nb + ' saídas do estoque') : ''].filter(Boolean).join(' e ')} ✓`);
 }
 async function sbLerArquivo(arq) {
   toast('Lendo a planilha do tratador…');
   try {
     const { lerSobras } = await import('./sobras-xlsx.js');
     const r = await lerSobras(arq);
-    if (!Object.keys(r.dias).length && !Object.keys(r.tratos || {}).length) { toast('Essa planilha não tem sobras nem tratos.'); return; }
+    if (!Object.keys(r.dias).length && !Object.keys(r.tratos || {}).length && !Object.keys(r.baixas || {}).length) { toast('Essa planilha não tem sobras nem tratos.'); return; }
     sbImp = { ...r, plano: sbPlano(r.dias), tr: trPlano(r.tratos) }; render(); sbIrConf();
   } catch (err) { console.error(err); toast(err && err.message === 'nao-e-sobras' ? 'Essa não é uma planilha de sobras do app Trato.' : 'Não consegui ler essa planilha.'); }
 }
@@ -872,23 +899,23 @@ function unTxt(q, u) { // "3 bolas", "2 sacos"; kg e t ficam em kg/t
   const nm = u.t === 'saco' ? ['saco', 'sacos'] : u.t === 'bola' ? ['bola', 'bolas'] : [u.nome || 'un.', u.nome || 'un.'];
   return `${q.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${q === 1 ? nm[0] : nm[1]}`;
 }
-const qtdTxt = m => { const t = unTxt(m.qtd, m.un); return t ? `${t} (${kgTxt(m.kg)})` : kgTxt(m.kg); };
+const qtdTxt = m => { const t = unTxt(m.qtd, m.un) || (m.un && m.un.t === 'kg' ? `${m.qtd} kg` : ''); if (m.semPeso) return `${t || m.qtd} (sem peso)`; return t && !(m.un && m.un.t === 'kg') ? `${t} (${kgTxt(m.kg)})` : kgTxt(m.kg); };
 const BZ_DIAS = 14; // o que foi para as bezerras nos últimos 14 dias entra na previsão (média por dia)
 const bezerrasDia = (id, h) => { const ini = maisDias(h, -BZ_DIAS); return est.movs.filter(m => m.prod === id && m.tipo === 'baixa' && m.motivo === 'bezerras' && m.data > ini && m.data <= h).reduce((t, m) => t + m.kg, 0) / BZ_DIAS; };
 function baixasPeriodo(de, ate) {
   const P = listaProdutos(), nomeP = id => (P.find(p => p.id === id) || {}).nome || id;
   const itens = est.movs.filter(m => m.tipo === 'baixa' && m.data >= de && m.data <= ate).sort((a, b) => (a.data + a.em < b.data + b.em ? -1 : 1))
-    .map(m => ({ data: m.data, prod: nomeP(m.prod), motivo: motivoTxt(m), mot: m.motivo, qtd: qtdTxt(m), kg: m.kg, obs: m.obs || '' , _q: m.qtd, _u: m.un }));
+    .map(m => ({ data: m.data, prod: m.prodNome && !listaProdutos().some(p => p.id === m.prod) ? m.prodNome : nomeP(m.prod), motivo: motivoTxt(m), mot: m.motivo, qtd: qtdTxt(m), kg: m.kg, obs: [m.obs, m.deTratador && m.por ? 'anotado por ' + m.por : ''].filter(Boolean).join(' · '), _q: m.qtd, _u: m.un, _sp: !!m.semPeso }));
   const g = new Map();
   for (const i of itens) {
-    const k = i.prod + '|' + i.motivo, x = g.get(k) || { prod: i.prod, motivo: i.motivo, mot: i.mot, kg: 0, vezes: 0, q: 0, u: i._u, mesmaUn: true };
-    x.kg += i.kg; x.vezes++; x.q += i._q || 0;
+    const k = i.prod + '|' + i.motivo, x = g.get(k) || { prod: i.prod, motivo: i.motivo, mot: i.mot, kg: 0, vezes: 0, q: 0, u: i._u, mesmaUn: true, semPeso: false };
+    x.kg += i.kg; x.vezes++; x.q += i._q || 0; if (i._sp) x.semPeso = true;
     if (!i._u || !x.u || i._u.t !== x.u.t || n(i._u.kg) !== n(x.u.kg)) x.mesmaUn = false;
     g.set(k, x);
   }
-  const grupos = [...g.values()].map(x => { const t = x.mesmaUn ? unTxt(x.q, x.u) : ''; return { prod: x.prod, motivo: x.motivo, mot: x.mot, vezes: x.vezes, kg: x.kg, qtd: t ? `${t} (${kgTxt(x.kg)})` : kgTxt(x.kg) }; })
+  const grupos = [...g.values()].map(x => { const t = x.mesmaUn ? unTxt(x.q, x.u) : ''; return { prod: x.prod, motivo: x.motivo, mot: x.mot, vezes: x.vezes, kg: x.kg, qtd: t ? `${t} (${x.semPeso ? 'sem peso' : kgTxt(x.kg)})` : kgTxt(x.kg) }; })
     .sort((a, b) => a.prod.localeCompare(b.prod) || a.motivo.localeCompare(b.motivo));
-  return { itens: itens.map(({ _q, _u, ...r }) => r), grupos };
+  return { itens: itens.map(({ _q, _u, _sp, ...r }) => r), grupos };
 }
 const ORDEM = { acabou: 0, pedir: 1, atencao: 2, ok: 3, parado: 4, sem: 5 };
 const PILL = { acabou: ['ruim', 'Acabou'], pedir: ['ruim', 'Pedir já'], atencao: ['atencao', 'Atenção'], ok: ['bom', 'OK'], parado: ['neutro', 'Sem consumo'], sem: ['neutro', 'Sem estoque'] };
@@ -1028,6 +1055,7 @@ function telaEstoque() {
   const fonte = x => { if (x.conf) return `trato confirmado (${x.conf} de ${x.n})`; if (x.reg) return 'trato de hoje'; const ks = LOTES_SOB.filter(lt => lt.re.test(x.l.aba) || lt.re.test(x.l.dieta || '')); return ks.length && x.v !== vacasDe(x.l) ? 'último trato registrado' : 'aba Trato'; };
   return `
   ${eq ? eqHtml() : ''}
+  ${est.movs.some(m => m.semPeso) ? `<div class="aviso"><b>Saída sem peso:</b> ${est.movs.filter(m => m.semPeso).map(m => `${esc(qtdTxt(m).replace(' (sem peso)', ''))} de ${esc(m.prodNome || m.prod)}${m.por ? ` (${esc(m.por)})` : ''}`).join(', ')}. Cadastre quantos kg tem cada bola/saco desse produto (toque no produto → Contar) para a baixa entrar no estoque.</div>` : ''}
   ${al.length ? `<div class="aviso est-al"><b>Pedir já:</b> ${al.map(x => `${esc(x.p.nome)} (${x.pv.estado === 'acabou' ? 'acabou pela conta' : 'até ' + ddmm(x.pv.acaba)})`).join(', ')}</div>` : ''}
   <section class="card">${tit('estoque', 'Estoque da dieta')}
     ${!temAlgum ? `<p class="dica" style="margin:0 0 12px">Comece contando o que tem de cada produto. Depois o app desconta sozinho o trato de cada dia e avisa ${av} dias antes de acabar.</p>` : ''}
@@ -1060,7 +1088,7 @@ function telaEstoque() {
 function movsHtml(id) {
   const ms = est.movs.filter(m => m.prod === id).sort((a, b) => (b.data + b.em > a.data + a.em ? 1 : -1)).slice(0, 6);
   if (!ms.length) return '';
-  return `<ul class="est-movs">${ms.map(m => `<li><span>${ddmm(m.data)}</span><span>${m.tipo === 'entrada' ? `Chegou <b>+${kgTxt(m.kg)}</b>` : m.tipo === 'baixa' ? `<span class="bx ${m.motivo === 'estragou' ? 'estr' : m.motivo === 'bezerras' ? 'bez' : ''}">${esc(motivoTxt(m))}</span> <b>−${esc(qtdTxt(m))}</b>` : `Contagem <b>${kgTxt(m.kg)}</b>`}${m.obs ? ` · ${esc(m.obs)}` : ''}</span>${estApagar === m.id ? `<span class="est-apg"><button class="btn lin" data-act="est-apg-nao">Não</button><button class="btn perigo" data-act="est-apg-sim" data-id="${m.id}">Apagar</button></span>` : `<button class="ic-btn mini" data-act="est-apg" data-id="${m.id}" aria-label="Apagar este registro">×</button>`}</li>`).join('')}</ul>`;
+  return `<ul class="est-movs">${ms.map(m => `<li><span>${ddmm(m.data)}</span><span>${m.tipo === 'entrada' ? `Chegou <b>+${kgTxt(m.kg)}</b>` : m.tipo === 'baixa' ? `<span class="bx ${m.motivo === 'estragou' ? 'estr' : m.motivo === 'bezerras' ? 'bez' : ''}">${esc(motivoTxt(m))}</span> <b>−${esc(qtdTxt(m))}</b>${m.deTratador && m.por ? ` · ${esc(m.por)}` : ''}` : `Contagem <b>${kgTxt(m.kg)}</b>`}${m.obs ? ` · ${esc(m.obs)}` : ''}</span>${estApagar === m.id ? `<span class="est-apg"><button class="btn lin" data-act="est-apg-nao">Não</button><button class="btn perigo" data-act="est-apg-sim" data-id="${m.id}">Apagar</button></span>` : `<button class="ic-btn mini" data-act="est-apg" data-id="${m.id}" aria-label="Apagar este registro">×</button>`}</li>`).join('')}</ul>`;
 }
 function abrirEq(tipo, id) {
   if (tipo === 'todos') {
@@ -1093,6 +1121,7 @@ function salvarEq() {
     estAberto = id;
   }
   if (!gravarEst()) { toast('NÃO SALVOU: o celular está sem espaço.'); return false; }
+  acertarSemPeso();
   return true;
 }
 function estClique(b, d) {

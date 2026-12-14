@@ -7,13 +7,13 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const TRAT_PADRAO = ['Lucas', 'Luan', 'Matheus', 'Otávio'];
 const K_CFG = 'tr.cfg.v1', K_TLOTE = 'tr.trato.lote', K_TVACAS = 'tr.trato.vacas', K_TTRATOS = 'tr.trato.tratos', K_VIEW = 'tr.view';
-const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados.v1', K_TARA = 'tr.tara', K_TRREG = 'tr.tratos.v1';
+const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados.v1', K_TARA = 'tr.tara', K_TRREG = 'tr.tratos.v1', K_BX = 'tr.baixas.v1';
 
 // ---------- armazenamento ----------
 const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
-const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); if (k === K_TRREG || k === K_SOB) setTimeout(() => envioAgendar(), 0); return true; } catch { return false; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); if (k === K_TRREG || k === K_SOB || k === K_BX) setTimeout(() => envioAgendar(), 0); return true; } catch { return false; } };
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-let cfg = ler(K_CFG, null), sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {}), tratosReg = ler(K_TRREG, {});
+let cfg = ler(K_CFG, null), sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {}), tratosReg = ler(K_TRREG, {}), baixas = ler(K_BX, {});
 
 // ---------- datas e números ----------
 const pad = n => String(n).padStart(2, '0');
@@ -109,9 +109,60 @@ function telaEscolherLote(tab) {
     <div class="tr-lotes">${tab.lotes.map((x, i) => { const e = estadoTrato(x), f = e.slots.filter(y => y.t).length;
       return `<button class="tr-lote ${f === e.N ? 'feito' : ''}" data-lote="${i}"><b>${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}</b><span>${e.slots.map(y => `${e.N > 1 ? turnoNome(y.k, e.N) + ': ' : ''}${y.t ? `✓ ${y.t.vacas} vacas` : 'falta'}`).join(' · ')}</span></button>`; }).join('')}</div>
   </section>
+  ${baixaHtml()}
   ${historicoHtml(tab)}
   ${cartaoEnvio()}
   <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.${VERSAO ? `<br><small>Versão do app: ${VERSAO}</small>` : ''}</span></p>`;
+}
+// saída do estoque fora do trato (bolas para as bezerras, o que estragou): o tratador anota e vai para o Ivonei dar baixa
+const normNome = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const EM_BOLA_T = /pre ?secado|feno|palha/;
+const unPadrao = id => (EM_BOLA_T.test(id || '') ? 'bola' : 'kg');
+function produtosDieta() { // produtos da dieta (sem água), pré-secado primeiro
+  const m = new Map();
+  for (const l of tabelaTrato().lotes) for (const i of l.itens) { const id = normNome(i.nome); if (id && id !== 'agua' && !m.has(id)) m.set(id, { id, nome: i.nome.trim() }); }
+  const rank = id => (/pre ?secado/.test(id) ? 0 : EM_BOLA_T.test(id) ? 1 : 2);
+  return [...m.values()].sort((a, b) => rank(a.id) - rank(b.id) || a.nome.localeCompare(b.nome));
+}
+const soNumDec = v => { const x = parseFloat(String(v).replace(',', '.')); return x > 0 && x < 100000 ? Math.round(x * 100) / 100 : null; };
+const MOT_BX = [['bezerras', 'Foi para as bezerras'], ['estragou', 'Estragou'], ['outro', 'Outro']];
+const UN_BX = [['bola', 'Bolas'], ['saco', 'Sacos'], ['kg', 'kg'], ['outro', 'Outro']];
+const motBx = b => b.motivo === 'outro' ? (b.motivoTxt || 'Outro') : b.motivo === 'bezerras' ? 'Bezerras' : 'Estragou';
+const unBxTxt = (q, u) => { const nm = u.t === 'bola' ? ['bola', 'bolas'] : u.t === 'saco' ? ['saco', 'sacos'] : u.t === 'kg' ? ['kg', 'kg'] : [u.nome || 'un.', u.nome || 'un.']; return `${String(q).replace('.', ',')} ${q === 1 ? nm[0] : nm[1]}`; };
+let bx = { f: null, conf: false, canc: null };
+function bxErro() {
+  const f = bx.f;
+  if (!f.motivo) return 'Escolha por que saiu.';
+  if (f.motivo === 'outro' && !f.motivoTxt.trim()) return 'Escreva qual foi o outro motivo.';
+  if (f.prod === 'outro' && !f.prodTxt.trim()) return 'Escreva qual produto.';
+  if (!soNumDec(f.qtd)) return 'Escreva quanto saiu.';
+  if (f.un.t === 'outro' && !(f.un.nome || '').trim()) return 'Escreva qual é a unidade.';
+  return '';
+}
+function baixaHtml() {
+  const hojeL = Object.values(baixas).filter(b => b.dia === hoje()).sort((a, b) => (a.em < b.em ? -1 : 1));
+  const lista = hojeL.length ? `<ul class="bx-l">${hojeL.map(b => `<li class="${b.cancelado ? 'canc' : ''}"><span><b>${unBxTxt(b.qtd, b.un)}</b> de ${esc(b.prodNome)} · ${esc(motBx(b))} · ${hhmm(b.em)}${b.cancelado ? ' · cancelado' : ''}</span>${b.cancelado ? '' : bx.canc === b.id ? `<span class="bx-cc"><button class="btn lin" data-act="bx-canc-nao">Não</button><button class="btn perigo" data-act="bx-cancelar" data-id="${b.id}">Cancelar</button></span>` : `<button class="hoje-btn" data-act="bx-cancelar" data-id="${b.id}">Errei</button>`}</li>`).join('')}</ul>` : '';
+  if (!bx.f) return `<section class="card">${tit('ocorr', 'Saiu do estoque fora do trato')}
+    <p class="dica" style="margin:0 0 10px">Bola que foi para as bezerras, comida que estragou… Anote aqui para dar baixa no estoque.</p>
+    ${lista}<button class="btn lin full" data-act="bx-abrir">Anotar uma saída</button></section>`;
+  const f = bx.f, P = produtosDieta(), prNome = f.prod === 'outro' ? f.prodTxt : (P.find(x => x.id === f.prod) || {}).nome;
+  if (bx.conf) return `<section class="card conf" id="bx-card"><p class="conf-t">Está certo?</p>
+    <p class="tr-num"><b>${unBxTxt(soNumDec(f.qtd), f.un)}</b></p><p class="tr-conf-lote">${esc(prNome || '')}</p>
+    <p class="dica" style="text-align:center;margin:-4px 0 12px">${esc(motBx(f))} · hoje</p>
+    <div class="row"><button class="btn lin" data-act="bx-nao">Corrigir</button><button class="btn pri" data-act="bx-sim">Sim, salvar</button></div></section>`;
+  const chip = (a, v, t, on) => `<button class="chip" ${a}="${v}" aria-pressed="${on}">${t}</button>`;
+  return `<section class="card conf" id="bx-card"><p class="conf-t">Saiu do estoque fora do trato</p>
+    <label class="mut" style="font-weight:700;display:block">Por que saiu?</label>
+    <div class="chips" style="margin-top:6px">${MOT_BX.map(([v, t]) => chip('data-bxm', v, t, f.motivo === v)).join('')}</div>
+    ${f.motivo === 'outro' ? `<div class="f" style="margin-top:10px"><label for="bx-mot">Outro: qual motivo?</label><input class="txt" id="bx-mot" maxlength="60" value="${esc(f.motivoTxt)}" placeholder="Ex.: foi para as novilhas"></div>` : ''}
+    <label class="mut" style="font-weight:700;display:block;margin-top:14px">O que saiu?</label>
+    <div class="chips" style="margin-top:6px">${P.map(x => chip('data-bxp', x.id, esc(x.nome), f.prod === x.id)).join('')}${chip('data-bxp', 'outro', 'Outro', f.prod === 'outro')}</div>
+    ${f.prod === 'outro' ? `<div class="f" style="margin-top:10px"><label for="bx-prod">Outro: qual produto?</label><input class="txt" id="bx-prod" maxlength="40" value="${esc(f.prodTxt)}" placeholder="Ex.: feno"></div>` : ''}
+    <label class="mut" style="font-weight:700;display:block;margin-top:14px">Quanto saiu?</label>
+    <div class="tr-dig" style="margin-top:6px"><input class="num" id="bx-qtd" inputmode="decimal" maxlength="6" autocomplete="off" value="${esc(f.qtd)}" aria-label="Quantidade"></div>
+    <div class="chips" style="margin-top:10px">${UN_BX.map(([v, t]) => chip('data-bxu', v, t, f.un.t === v)).join('')}</div>
+    ${f.un.t === 'outro' ? `<div class="f" style="margin-top:10px"><label for="bx-un">Outro: qual unidade?</label><input class="txt" id="bx-un" maxlength="20" value="${esc(f.un.nome || '')}" placeholder="Ex.: carrinho"></div>` : ''}
+    <div class="row" style="margin-top:14px"><button class="btn lin" data-act="bx-fechar">Cancelar</button><button class="btn pri" data-act="bx-salvar">Salvar</button></div></section>`;
 }
 // dias passados: quantas vacas foram salvas em cada trato (só olhar, não muda nada)
 let histDia = null;
@@ -280,7 +331,7 @@ function sbRascunho() {
 // envio para o Ivonei: um dia está pendente se nunca foi enviado ou se foi alterado depois do envio
 const marcaTr = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
 const mudouTrato = d => Object.values(tratosReg).some(t => t.dia === d && (!enviados[d] || marcaTr(t) > enviados[d]));
-const pendentesWpp = () => [...new Set([...Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])), ...Object.values(tratosReg).map(t => t.dia).filter(mudouTrato)])].sort();
+const pendentesWpp = () => [...new Set([...Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])), ...Object.values(tratosReg).map(t => t.dia).filter(mudouTrato), ...Object.values(baixas).filter(b => !enviados[b.dia] || marcaTr(b) > enviados[b.dia]).map(b => b.dia)])].sort();
 const pendentes = () => { const ok = envio.estado === 'desligado' ? {} : envioDiasOk(); return pendentesWpp().filter(d => !ok[d]); };
 function sbEstado() {
   const r = sobras[sb.dia];
@@ -362,7 +413,8 @@ async function enviar(botao) {
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando a planilha…';
   try {
     const { gerarSobras } = await import('./sobras-xlsx.js');
-    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })), { tratador: cfg.nome, tratos: trs, simples: true });
+    const bxs = Object.fromEntries(Object.entries(baixas).filter(([, x]) => dias.includes(x.dia)));
+    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })), { tratador: cfg.nome, tratos: trs, baixas: bxs, simples: true });
     const nome = `Trato e sobras ${cfg.nome} ${dm(dias[0]).replace('/', '-')}${dias.length > 1 ? ' a ' + dm(dias[dias.length - 1]).replace('/', '-') : ''}.xlsx`;
     const arq = new File([blob], nome, { type: blob.type });
     let foi = false;
@@ -440,6 +492,10 @@ function render() {
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.classList.contains('pin')) { t.value = t.value.replace(/\D/g, '').slice(0, 4); return; }
+  if (bx.f && t.id === 'bx-qtd') { t.value = t.value.replace(/[^\d,.]/g, '').slice(0, 6); bx.f.qtd = t.value; return; }
+  if (bx.f && t.id === 'bx-mot') { bx.f.motivoTxt = t.value; return; }
+  if (bx.f && t.id === 'bx-prod') { bx.f.prodTxt = t.value; return; }
+  if (bx.f && t.id === 'bx-un') { bx.f.un.nome = t.value; return; }
   if (t.id === 'tr-vacas') { t.value = t.value.replace(/\D/g, '').slice(0, 3); trForm.v = t.value; return; }
   if (t.id === 'tr-alt' && trAlt) { t.value = t.value.replace(/\D/g, '').slice(0, 3); trAlt.v = t.value; return; }
   if (t.id === 'cf-outro') { cf.outroTxt = t.value; const f = $('#cf-outro-falta'); if (f) f.hidden = !!t.value.trim(); return; }
@@ -474,6 +530,7 @@ document.addEventListener('click', async e => {
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
   if (d.cfnome) { cf.nome = d.cfnome; cf.outro = false; render(); return; }
   if (d.hd) { histDia = d.hd; render(); return; }
+  if (d.bxm != null || d.bxp != null || d.bxu != null) { const f = bx.f; if (d.bxm != null) f.motivo = d.bxm; if (d.bxp != null) { f.prod = d.bxp; f.un = { t: unPadrao(d.bxp) }; } if (d.bxu != null) f.un = { t: d.bxu }; render(); const alvo = d.bxm === 'outro' ? '#bx-mot' : d.bxp === 'outro' ? '#bx-prod' : d.bxu === 'outro' ? '#bx-un' : null; if (alvo) setTimeout(() => $(alvo)?.focus(), 40); return; }
   if (d.lote != null && d.lote !== '') { trVer = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
@@ -548,6 +605,20 @@ document.addEventListener('click', async e => {
     case 'tr-proximo': { const e = estadoTrato(loteAtual()); if (e.prox) trForm = { k: e.prox.k, v: '', conf: false }; render(); setTimeout(() => { const i = $('#tr-vacas'); if (i) { i.focus(); i.select(); } }, 50); return; }
     case 'tr-voltar': trForm = { k: null, v: '', conf: false }; render(); return;
     case 'tr-ver': trVer = trVer === d.id ? null : d.id; render(); return;
+    case 'bx-abrir': bx.f = { motivo: '', motivoTxt: '', prod: produtosDieta()[0]?.id || 'outro', prodTxt: '', qtd: '', un: { t: unPadrao(produtosDieta()[0]?.id || '') } }; bx.conf = false; render(); setTimeout(() => $('#bx-card')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 40); return;
+    case 'bx-fechar': bx.f = null; bx.conf = false; render(); return;
+    case 'bx-salvar': { const e = bxErro(); if (e) { toast(e); return; } bx.conf = true; render(); setTimeout(() => $('#bx-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 40); return; }
+    case 'bx-nao': bx.conf = false; render(); return;
+    case 'bx-sim': {
+      const f = bx.f, id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), P = produtosDieta(), pr = P.find(x => x.id === f.prod);
+      baixas[id] = { id, dia: hoje(), em: new Date().toISOString(), motivo: f.motivo, ...(f.motivo === 'outro' ? { motivoTxt: f.motivoTxt.trim() } : {}),
+        prod: f.prod === 'outro' ? normNome(f.prodTxt) : f.prod, prodNome: f.prod === 'outro' ? f.prodTxt.trim() : pr ? pr.nome : f.prod,
+        qtd: soNumDec(f.qtd), un: f.un.t === 'outro' ? { t: 'outro', nome: (f.un.nome || '').trim() } : { t: f.un.t }, tratador: cfg.nome };
+      if (!gravar(K_BX, baixas)) { delete baixas[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      bx.f = null; bx.conf = false; render(); toast('Saída salva ✓ Vai para o Ivonei.'); return;
+    }
+    case 'bx-cancelar': { const b0 = baixas[d.id]; if (!b0) return; if (bx.canc !== d.id) { bx.canc = d.id; render(); return; } b0.cancelado = { em: new Date().toISOString() }; bx.canc = null; gravar(K_BX, baixas); render(); toast('Saída cancelada. Fica registrado.'); return; }
+    case 'bx-canc-nao': bx.canc = null; render(); return;
     case 'tr-trocar': trVer = null; loteSel = null; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return;
     case 'tr-alterar': trAlt = { id: d.id, v: '', conf: false }; trForm = { k: null, v: '', conf: false }; trConf = null; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
     case 'tr-alt-voltar': trAlt = null; render(); return;
@@ -578,7 +649,7 @@ document.addEventListener('click', async e => {
 
 // ---------- início ----------
 render();
-envioIniciar(() => ({ tratos: tratosReg, sobras, tratador: cfg && cfg.nome }), () => {
+envioIniciar(() => ({ tratos: tratosReg, sobras, baixas, tratador: cfg && cfg.nome }), () => {
   const a = document.activeElement, dig = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), el = $('#envio');
   if (view === 'ajustes' || view === 'config') { if (!dig) render(); return; }
   if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf')) render();
