@@ -22,7 +22,8 @@ export async function gerarSobras(sobras, lotes, opts = {}) {
   const ExcelJS = await carregar('vendor/exceljs.min.js', 'ExcelJS');
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Produção diária GTF'; wb.created = new Date();
-  const meses = [...new Set(Object.keys(sobras).map(k => k.slice(0, 7)))].sort();
+  // simples = planilha do tratador: só o que ele preencheu (vacas e kg de sobra), sem contas — relatório é só dos líderes
+  const meses = opts.simples ? [] : [...new Set(Object.keys(sobras).map(k => k.slice(0, 7)))].sort();
   const CAB = ['DATA', 'REAL', 'CONSUMO', 'DIFERENÇA', 'TEÓRICO', 'KG TRATADO', 'ERRO CARGA %', 'KG SOBRA', 'SOBRA %', 'TRATADOR'];
   const LARG = [11, 8, 10, 10, 10, 11, 10, 10, 9, 16];
   const branco = { argb: 'FFFFFFFF' };
@@ -126,6 +127,22 @@ export async function gerarSobras(sobras, lotes, opts = {}) {
       for (let j = 1; j < 10; j++) { const c = ws.getCell(rt, c0 + j); c.border = BORDA; pinta(c, 'FFE3EFF0'); c.font = fonte({ bold: true, color: { argb: 'FF0F4C5C' } }); c.alignment = { horizontal: 'center' }; }
       for (const [j, f, fmt, res] of tot) { const c = ws.getCell(rt, c0 + j); c.value = { formula: f, result: res ?? '' }; c.numFmt = `${fmt};-${fmt};""`; }
     });
+  }
+  if (opts.simples) {
+    const ws = wb.addWorksheet('SOBRAS', { views: [{ showGridLines: false }], properties: { tabColor: { argb: COR.titulo } } });
+    const cab = ['DATA', 'LOTE', 'VACAS DO TRATO', 'SOBROU (KG)', 'QUEM ANOTOU'], larg = [12, 16, 15, 14, 18];
+    larg.forEach((w, i) => (ws.getColumn(i + 1).width = w));
+    cab.forEach((t, j) => { const c = ws.getCell(1, j + 1); c.value = t; c.font = fonte({ bold: true, color: branco }); pinta(c, COR.titulo); c.alignment = { horizontal: 'center' }; c.border = BORDA; });
+    let r = 2;
+    for (const k of Object.keys(sobras).sort()) {
+      const rec = sobras[k] || {}, [a, mm, dd] = k.split('-').map(Number);
+      for (const l of lotes) {
+        const v = (rec.lotes || {})[l.k]; if (!v || (v.sobra == null && v.consumo == null)) continue;
+        const vals = [new Date(Date.UTC(a, mm - 1, dd)), l.nome, v.consumo ?? '', v.sobra ?? '', v.por || rec.tratador || opts.tratador || ''];
+        vals.forEach((x, j) => { const c = ws.getCell(r, j + 1); c.value = x; c.font = fonte(); c.border = BORDA; c.alignment = { horizontal: j === 1 || j === 4 ? 'left' : 'center' }; });
+        ws.getCell(r, 1).numFmt = 'dd/mm/yyyy'; r++;
+      }
+    }
   }
   // tratos confirmados pelo tratador (aba que dá para ler)
   const trs = Object.values(opts.tratos || {}).sort((a, b) => (a.dia + a.em < b.dia + b.em ? -1 : 1));

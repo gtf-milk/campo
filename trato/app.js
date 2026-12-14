@@ -257,9 +257,8 @@ function sbEstado() {
 }
 function sbCalcHtml(lt) {
   const v0 = sb.form.lotes[lt.k] || {}, tara = n(sb.form.tara) || 0, liq = liquida(v0, tara), v = { ...v0, sobra: liq }, kg = v.kgcb ?? kgcbDe(lt), c = sbContas(v, kg);
+  if (!(tara > 0 && liq != null)) return `<div id="sb-calc-${lt.k}" hidden></div>`; // conta e % só no app dos líderes
   return `<div class="sb-calc sb-simples" id="sb-calc-${lt.k}">
-    <span><small>Trato do lote</small><b>${c.teo == null ? '—' : f0(c.teo) + ' kg'}</b></span>
-    <span><small>Sobrou</small><b>${c.pct == null ? '—' : f1(c.pct) + '%'}</b></span>
     ${tara > 0 && liq != null ? `<em class="sb-liq${liq < 0 ? ' ruim' : ''}">${liq < 0 ? 'O peso está menor que o do balde. Confira.' : `Sobra: ${fk(n(v0.sobra))} − ${fk(tara)} do balde = <b>${fk(liq)} kg</b>`}</em>` : ''}</div>`;
 }
 function telaSobras() {
@@ -302,7 +301,7 @@ function cartaoEnvio() {
 }
 function sbAcoes(dt) {
   const d = `${dt.getDate()}/${pad(dt.getMonth() + 1)}`;
-  const linhas = r => `<ul class="conf-l">${LOTES_SOB.filter(lt => r.lotes[lt.k]).map(lt => { const v = r.lotes[lt.k], c = sbContas(v, v.kgcb); return `<li><span>${lt.nome}</span><b>${v.consumo ?? '—'} vacas · sobrou ${v.sobra != null ? fk(v.sobra) + ' kg' : '—'}${v.tara ? ` (pesou ${fk(v.bruto)} − balde ${fk(v.tara)})` : ''}${c.pct != null ? ` · ${f1(c.pct)}%` : ''}</b></li>`; }).join('')}</ul>`;
+  const linhas = r => `<ul class="conf-l">${LOTES_SOB.filter(lt => r.lotes[lt.k]).map(lt => { const v = r.lotes[lt.k], c = sbContas(v, v.kgcb); return `<li><span>${lt.nome}</span><b>${v.consumo ?? '—'} vacas · sobrou ${v.sobra != null ? fk(v.sobra) + ' kg' : '—'}${v.tara ? ` (pesou ${fk(v.bruto)} − balde ${fk(v.tara)})` : ''}</b></li>`; }).join('')}</ul>`;
   if (sb.conf === 'salvar') return `<div class="card conf" id="conf"><p class="conf-t">Salvar as sobras do dia ${d}?</p>${linhas(sbLimpo(sb.form))}<div class="row"><button class="btn lin" data-act="sb-conf-nao">Voltar</button><button class="btn pri" data-act="sb-salvar-sim">Confirmar e salvar</button></div></div>`;
   if (sb.conf === 'alterar') return `<div class="card conf" id="conf"><p class="conf-t">As sobras do dia ${d} já estão salvas.<br>Tem certeza que quer alterar?</p><div class="row"><button class="btn lin" data-act="sb-conf-nao">Não</button><button class="btn amb" data-act="sb-alterar-sim">Sim, alterar</button></div></div>`;
   if (sb.conf === 'salvar-alt') return `<div class="card conf" id="conf"><p class="conf-t">Confirma a alteração do dia ${d}? Fica assim:</p>${linhas(sbLimpo(sb.form))}<div class="row"><button class="btn lin" data-act="sb-conf-nao">Voltar</button><button class="btn pri" data-act="sb-salvar-alt-sim">Confirmar alteração</button></div></div>`;
@@ -319,7 +318,7 @@ async function enviar(botao) {
   botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando a planilha…';
   try {
     const { gerarSobras } = await import('./sobras-xlsx.js');
-    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })), { tratador: cfg.nome, tratos: trs });
+    const blob = await gerarSobras(sel, LOTES_SOB.map(lt => ({ k: lt.k, nome: lt.nome, kgcb: kgcbDe(lt) })), { tratador: cfg.nome, tratos: trs, simples: true });
     const nome = `Trato e sobras ${cfg.nome} ${dm(dias[0]).replace('/', '-')}${dias.length > 1 ? ' a ' + dm(dias[dias.length - 1]).replace('/', '-') : ''}.xlsx`;
     const arq = new File([blob], nome, { type: blob.type });
     let foi = false;
