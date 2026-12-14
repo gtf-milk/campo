@@ -8,6 +8,8 @@ import { APP } from './modo.js';
 import { TRATO_PADRAO } from './trato-padrao.js';
 import { calcRel, dm as dmR } from './relatorio-sobras.js';
 import { produtosDaDieta, motor, saldo, previsao, normNome } from './estoque.js';
+import { calcCustos, rs as R$, rs0 as R$0 } from './custos.js';
+import { PRECOS_PADRAO } from './precos-padrao.js';
 import { nuvem, nuvemIniciar, nuvemCampo, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
@@ -148,6 +150,7 @@ function estadoHtml() {
 
 // ---------- ícones (linha, 24px) ----------
 const ICO = {
+  dinheiro: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
   leite: '<path d="M9 3h6"/><path d="M10 3v2.5L7.5 8.5V19a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2V8.5L14 5.5V3"/><path d="M7.5 12.5h9"/>',
   rebanho: '<path d="M7 7c0-1.7 2.2-3 5-3s5 1.3 5 3c0 2.5-.6 4.8-1.6 6.6H8.6C7.6 11.8 7 9.5 7 7Z"/><rect x="7.4" y="13.4" width="9.2" height="6.8" rx="3.3"/><path d="M7.1 7.6C5.6 7 4 7.3 2.8 8.5c1.2 1.1 2.8 1.4 4.6 1"/><path d="M16.9 7.6c1.5-.6 3.1-.3 4.3.9-1.2 1.1-2.8 1.4-4.6 1"/><path d="M10.3 16.8h.01M13.7 16.8h.01M10.2 9.3h.01M13.8 9.3h.01" stroke-width="2.6"/>',
   tratador: '<path d="M2.5 15.2c3.6 1.6 15.4 1.6 19 0"/><path d="M6.5 15.2v-4.4C6.5 8.2 9 6 12 6s5.5 2.2 5.5 4.8v4.4"/><path d="M6.6 12.4h10.8"/>',
@@ -421,6 +424,7 @@ function telaTrato() {
       <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td>${nT > 1 ? `<td>${fmtKg(tot * vacas)}</td>` : ''}</tr>
     </tbody></table>
     <p class="dica">Conta igual à da planilha: kg/vaca/dia × nº de vacas.</p>
+    ${APP.id === 'trato' ? (() => { const c = custoVacaDia(l); return c.rs ? `<p class="custo-l">${ic('dinheiro')}<span>Custo: <b>${R$(c.rs)}</b> por vaca/dia · <b>${R$0(c.rs * vacas)}</b> por dia no lote${c.falta.length ? ` <small>(sem preço: ${esc(c.falta.join(', '))})</small>` : ''}</span></p>` : ''; })() : ''}
   </section>
   <p class="trava">${ic('cadeado')}<span>Os quilos por vaca da dieta são travados: só mudam quando chegar planilha nova do nutricionista. Vacas e tratos você escolhe aqui.</span></p>`;
 }
@@ -616,6 +620,12 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'sb-exp-share': case 'sb-exp-baixar': sbExportar(d.act === 'sb-exp-share', b); return true;
     case 'sb-imp-nao': sbImp = null; render(); return true;
     case 'rel-share': case 'rel-baixar': relPdf(d.act === 'rel-share', b); return true;
+    case 'cu-share': case 'cu-baixar': cuPdf(d.act === 'cu-share', b); return true;
+    case 'cu-ver': cuVer = !cuVer; render(); return true;
+    case 'cu-imp-nao': cuImp = null; render(); return true;
+    case 'cu-imp-sim': { const p = { ...cuImp.novo, em: new Date().toISOString() }; delete p.padrao;
+      if (!gravar(K_PRECOS, p)) { toast('NÃO SALVOU: o celular está sem espaço.'); return true; }
+      cuImp = null; render(); toast('Preços atualizados ✓'); return true; }
     case 'sb-imp-sim': sbImportar(); return true;
   }
   return false;
@@ -803,6 +813,7 @@ function telaRelatorio() {
     <div class="faixa-in"><span>Faixa boa de sobra</span><input class="num" id="rel-min" inputmode="decimal" value="${String(fx.min).replace('.', ',')}" aria-label="Mínimo"><span>% a</span><input class="num" id="rel-max" inputmode="decimal" value="${String(fx.max).replace('.', ',')}" aria-label="Máximo"><span>%</span></div>
     <p class="dica" style="margin-top:4px">Combine a faixa com o Paulo. Abaixo dela as vacas podem estar ficando sem comida. Acima, é comida sobrando no cocho.</p>
   </section>
+  ${APP.id === 'trato' ? telaCustos(de, ate) : ''}
   ${!temDados ? `<section class="card"><p class="dica" style="margin:0">Nenhuma sobra anotada nesse período.</p></section>` : `
   <div class="rel-lotes">${R.porLote.map(l => `<section class="card rel-lote">
     <div class="rel-cab"><b>${l.nome}</b><span class="rel-pct ${corPct(l.pct, fx)}">${l.pct == null ? '—' : f1(l.pct) + '%'}</span></div>
@@ -834,6 +845,92 @@ function telaRelatorio() {
     <p class="dica" style="margin:0 0 10px">PDF com o resumo por lote, o gráfico de cada dia, os pontos de atenção, quem anotou${APP.id === 'trato' ? ' e as baixas do estoque' : ''}. Bom para mandar ao Paulo.</p>
     <div class="row">${navigator.canShare ? `<button class="btn pri" data-act="rel-share" ${temDados || BX.itens.length ? '' : 'disabled'}>Enviar PDF</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="rel-baixar" ${temDados || BX.itens.length ? '' : 'disabled'}>Baixar PDF</button></div>
   </section>`;
+}
+// ---------- custo da alimentação (só no app dos líderes) ----------
+// Preço de cada ingrediente (R$/kg) da "dieta aberta" do Paulo × o que os lotes comeram (tratos confirmados; sem trato confirmado, vacas × dieta)
+const K_PRECOS = 'prod.precos.v1';
+let cuImp = null, cuVer = false;
+function precos() { const p = ler(K_PRECOS, null); return p && p.itens && (p.em || '') >= (PRECOS_PADRAO.em || '') ? p : PRECOS_PADRAO; } // a mais nova vale: a planilha importada aqui ou a que veio com o app
+function custoVacaDia(l) {
+  const P = precos().itens; let rs = 0; const falta = [];
+  for (const i of l.itens) { const id = normNome(i.nome); if (id === 'agua') continue; if (P[id] == null) falta.push(i.nome.trim()); else rs += i.kg * P[id]; }
+  return { rs, falta };
+}
+function custosPeriodo(de, ate) {
+  const C = calcCustos({ tab: tabelaTrato(), M: motorEst(), precos: precos(), de, ate, hoje: hoje(), sobras, lotesSob: LOTES_SOB, movs: est.movs, leite: d => (dias[d] ? contas(dias[d]).L : null) });
+  C.porLote.forEach(x => { x.nome = nomeLote(x.l); });
+  return C;
+}
+const nomeProd = id => (listaProdutos().find(p => p.id === id) || {}).nome || '';
+const pct0 = v => v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 1 : 0 });
+const dataBr = iso => (iso ? iso.split('-').reverse().join('/') : '');
+function telaCustos(de, ate) {
+  const C = custosPeriodo(de, ate), P = C.precos, lts = C.porLote.filter(x => x.diasCom);
+  const pctL = C.rsLitro != null && P.leite ? (C.rsLitro / P.leite) * 100 : null;
+  const perdas = [['Sobras de cocho', C.sobraKg, C.sobraRs], ['Estragou', C.baixas.estragou.kg, C.baixas.estragou.rs], ['Foi para as bezerras', C.baixas.bezerras.kg, C.baixas.bezerras.rs], ['Outros motivos', C.baixas.outro.kg, C.baixas.outro.rs]].filter(x => x[1] > 0);
+  const est1 = lts.some(x => x.estimados);
+  return `<section class="card" id="custos">${tit('dinheiro', 'Custo da alimentação')}
+    <div class="kpis cu-kpis">
+      <div class="kpi dest"><small>Total no período</small><b>${R$0(C.total)}</b></div>
+      <div class="kpi"><small>Por vaca por dia</small><b>${R$(C.rsVacaDia)}</b></div>
+      <div class="kpi"><small>Por dia (todos os lotes)</small><b>${R$0(C.rsDia)}</b></div>
+      ${C.litros ? `<div class="kpi"><small>Por litro de leite${C.diasLeite < C.dias ? ' *' : ''}</small><b>${R$(C.rsLitro)}</b>${pctL != null ? `<i>${pct0(pctL)}% do preço do leite</i>` : ''}</div>` : ''}
+    </div>
+    <table class="tab"><thead><tr><th>Lote</th><th>Vacas</th><th>R$/vaca/dia</th><th>Total</th></tr></thead><tbody>
+    ${lts.map(x => `<tr><td>${esc(x.nome)}${x.estimados ? '&nbsp;*' : ''}</td><td>${f0(x.vacasMed)}</td><td>${R$(x.rsVaca)}</td><td class="b">${R$0(x.rs)}</td></tr>`).join('')}
+    <tr class="tot"><td>Total</td><td>${f0(lts.reduce((t, x) => t + (x.vacasMed || 0), 0))}</td><td>${R$(C.rsVacaDia)}</td><td class="b">${R$0(C.total)}</td></tr></tbody></table>
+    ${est1 ? `<p class="dica">* Teve dia sem trato confirmado pelo tratador: a conta usa as vacas × dieta.</p>` : ''}
+    ${C.litros && C.diasLeite < C.dias ? `<p class="dica">* Por litro: só os ${C.diasLeite} dias que têm leite lançado no app Produção diária.</p>` : ''}
+    <details class="cu-det"><summary>Por ingrediente</summary>
+      <table class="tab"><thead><tr><th>Ingrediente</th><th>Quilos</th><th>Total</th><th>%</th></tr></thead><tbody>
+      ${C.porProd.map(o => `<tr><td>${esc(nomeProd(o.id) || o.nome)}</td><td>${f0(o.kg)}</td><td class="b">${P.itens[o.id] == null ? '<span class="cu-sem">sem preço</span>' : R$0(o.rs)}</td><td>${C.total && P.itens[o.id] != null ? pct0((o.rs / C.total) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table>
+    </details>
+    ${perdas.length ? `<p class="mut" style="font-weight:700;margin:14px 0 4px">Comida que não foi para as vacas</p>
+    <table class="tab"><tbody>${perdas.map(x => `<tr><td>${x[0]}</td><td>${f0(x[1])} kg</td><td class="b">${R$0(x[2])}</td></tr>`).join('')}</tbody></table>
+    <p class="dica">Sobras: kg pesado × custo por kg da dieta do lote. Baixas: quilos × preço do produto.</p>` : ''}
+    ${C.semPreco.length ? `<p class="dica cu-sem">Sem preço na planilha (não entram no custo): ${esc(C.semPreco.map(id => nomeProd(id) || id).join(', '))}.</p>` : ''}
+    <div class="row" style="margin-top:12px">${navigator.canShare ? `<button class="btn pri" data-act="cu-share">PDF dos custos</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="cu-baixar">${navigator.canShare ? 'Baixar PDF' : 'PDF dos custos'}</button></div>
+    <div class="cu-precos">
+      <p class="dica" style="margin:0">Preços: <b>planilha do Paulo de ${dataBr(P.data)}</b>${P.leite ? ` · leite a ${R$(P.leite)}/L` : ''}. <button class="lnk" data-act="cu-ver">${cuVer ? 'Esconder preços' : 'Ver preços'}</button></p>
+      ${cuVer ? `<table class="tab" style="margin-top:8px"><thead><tr><th>Ingrediente</th><th>R$/kg</th></tr></thead><tbody>${Object.keys(P.itens).map(id => `<tr><td>${esc(P.nomes && P.nomes[id] ? P.nomes[id] : id)}</td><td>${R$(P.itens[id])}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${cuImp ? cuImpHtml() : `<label class="btn lin full imp-trat" for="cu-imp" style="margin-top:10px">${ic('importar')}Atualizar preços (planilha nova do Paulo)</label><input type="file" id="cu-imp" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>`}
+    </div>
+  </section>`;
+}
+function cuImpHtml() {
+  const n = cuImp.novo, v = precos(), ids = [...new Set([...Object.keys(v.itens), ...Object.keys(n.itens)])];
+  const mud = ids.filter(id => v.itens[id] !== n.itens[id]);
+  return `<div class="conf cu-conf" id="cu-conf"><p style="margin:0 0 6px"><b>Usar os preços desta planilha?</b></p>
+    <p class="dica" style="margin:0 0 8px">${esc(n.arquivo)} · aba ${esc(n.aba)}${n.data ? ` (${dataBr(n.data)})` : ''}</p>
+    ${mud.length ? `<table class="tab"><thead><tr><th>Ingrediente</th><th>Antes</th><th>Agora</th></tr></thead><tbody>${mud.map(id => `<tr><td>${esc((n.nomes && n.nomes[id]) || (v.nomes && v.nomes[id]) || id)}</td><td>${v.itens[id] == null ? '—' : R$(v.itens[id])}</td><td class="b">${n.itens[id] == null ? '—' : R$(n.itens[id])}</td></tr>`).join('')}</tbody></table>` : `<p class="dica">Os preços são iguais aos de agora.</p>`}
+    ${n.leite && n.leite !== v.leite ? `<p class="dica">Preço do leite: ${v.leite ? R$(v.leite) : '—'} → <b>${R$(n.leite)}</b></p>` : ''}
+    <p class="dica">A dieta (quilos por vaca) não muda: só os preços.</p>
+    <div class="row" style="margin-top:10px"><button class="btn pri" data-act="cu-imp-sim">Usar estes preços</button><button class="btn lin" data-act="cu-imp-nao">Cancelar</button></div></div>`;
+}
+async function cuLerArquivo(arq) {
+  toast('Lendo a planilha…');
+  try {
+    const { lerPrecos } = await import('./custos.js');
+    const novo = await lerPrecos(arq);
+    if (!Object.keys(novo.itens).length) { toast('Não achei preços nessa planilha.'); return; }
+    if (!novo.data) novo.data = hoje();
+    cuImp = { novo }; render(); setTimeout(() => $('#cu-conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+  } catch (err) { console.error(err); toast(err && err.message === 'nao-e-dieta' ? 'Essa não é a planilha da dieta aberta do Paulo.' : 'Não consegui ler essa planilha.'); }
+}
+async function cuPdf(compartilhar, botao) {
+  const [de, ate] = relPeriodo(), C = custosPeriodo(de, ate);
+  botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
+  try {
+    const { pdfCustos } = await import('./custos.js');
+    const blob = await pdfCustos(C, APP.nome), nome = `Custo da alimentação GTF ${dmR(de).replace('/', '-')} a ${dmR(ate).replace('/', '-')}.pdf`, arq = new File([blob], nome, { type: 'application/pdf' });
+    if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
+      try { await navigator.share({ files: [arq], title: 'Custo da alimentação GTF' }); } catch (err) { if (err && err.name !== 'AbortError') throw err; }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    }
+  } catch (err) { console.error(err); toast('Não consegui gerar o PDF.'); }
+  botao.disabled = false; botao.textContent = txt;
 }
 async function relPdf(compartilhar, botao) {
   const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa(), { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
@@ -1391,6 +1488,7 @@ document.addEventListener('change', async e => {
     gravar(K_FAIXA, { min: a, max: z }); render(); return;
   }
   if (e.target.id === 'sb-imp') { const a = e.target.files && e.target.files[0]; e.target.value = ''; if (a) sbLerArquivo(a); return; }
+  if (e.target.id === 'cu-imp') { const a = e.target.files && e.target.files[0]; e.target.value = ''; if (a) cuLerArquivo(a); return; }
   if (e.target.id === 't-tratos-n') { render(); return; }
   if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
     if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;

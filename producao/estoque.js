@@ -74,13 +74,23 @@ export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = ''
       return t + kg;
     }, 0);
   }
+  // quilos de cada produto que o lote comeu no dia (para os custos): tratos confirmados; sem confirmação, vacas × dieta
+  function consumoLote(l, d) {
+    const x = dia(d).lotes.find(y => y.l.aba === l.aba), c = confirmados(d, l.aba), out = {};
+    if (!x) return null;
+    if (!c.length) { for (const i of l.itens) { const id = normNome(i.nome); out[id] = (out[id] || 0) + (x.v || 0) * i.kg; } return { kg: out, vacas: x.v || 0, estimado: true }; }
+    for (const tr of c) for (const i of tr.itens || []) { const id = normNome(i.nome); out[id] = (out[id] || 0) + i.kg; }
+    const faltam = Math.max(0, x.n - c.length), passou = hoje && d < hoje;
+    if (faltam && passou) for (const k in out) out[k] += (faltam * out[k]) / c.length;
+    return { kg: out, vacas: x.v, estimado: false, parcial: faltam > 0 && !passou };
+  }
   // quanto gasta por dia daqui para frente (para dizer quantos dias dura): vacas × dieta
   function taxaDia(p, d) {
     if (p.manual != null) return p.manual;
     if (!p.porLote) return 0;
     return dia(d).lotes.reduce((t, x) => t + x.v * (p.porLote[x.l.aba] || 0), 0);
   }
-  return { dia, consumoDia, taxaDia, vacasLote, confirmados };
+  return { dia, consumoDia, consumoLote, taxaDia, vacasLote, confirmados };
 }
 
 // saldo do produto no fim do dia D (hoje, normalmente), dia a dia desde a primeira contagem

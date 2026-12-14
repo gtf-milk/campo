@@ -28,7 +28,7 @@ export const REGRA = `    // Caderno de campo: máquinas, manutenções e tarefa
 
 // o que vai para o banco: chave do celular → documentos
 const MAPAS = { 'prod.dias.v1': 'dia_', 'prod.sobras.v1': 'sob_', 'prod.tratos.v1': 'tra_' };
-const DOCS = { 'prod.sobras.faixa': 'cfg_faixa', 'prod.tratadores': 'cfg_trat', 'prod.trato.vacas': 'cfg_vacas' };
+const DOCS = { 'prod.sobras.faixa': 'cfg_faixa', 'prod.tratadores': 'cfg_trat', 'prod.trato.vacas': 'cfg_vacas', 'prod.precos.v1': 'cfg_precos' };
 const K_EST = 'prod.estoque.v1';
 export const CHAVES = [...Object.keys(MAPAS), ...Object.keys(DOCS), K_EST];
 
