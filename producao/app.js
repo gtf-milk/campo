@@ -968,14 +968,14 @@ function telaCustos(de, ate) {
     <div class="kpis cu-kpis">
       <div class="kpi dest"><small>Total no período</small><b>${R$0(C.total)}</b></div>
       <div class="kpi"><small>Por vaca por dia</small><b>${R$(C.rsVacaDia)}</b></div>
-      <div class="kpi"><small>Por dia (todos os lotes)</small><b>${R$0(C.rsDia)}</b></div>
+      <div class="kpi"><small>Por dia${C.diasTrato && C.diasTrato < C.dias ? ` (${C.diasTrato} ${C.diasTrato === 1 ? 'dia' : 'dias'} com trato)` : ''}</small><b>${R$0(C.rsDia)}</b></div>
       ${C.litros ? `<div class="kpi"><small>Por litro de leite${C.diasLeite < C.dias ? ' *' : ''}</small><b>${R$(C.rsLitro)}</b>${pctL != null ? `<i>${pct0(pctL)}% do preço do leite</i>` : ''}</div>` : ''}
     </div>
     <table class="tab"><thead><tr><th>Lote</th><th>Vacas</th><th>R$/vaca/dia</th><th>Total</th></tr></thead><tbody>
-    ${lts.map(x => `<tr><td>${esc(x.nome)}${x.estimados ? '&nbsp;*' : ''}</td><td>${f0(x.vacasMed)}</td><td>${R$(x.rsVaca)}</td><td class="b">${R$0(x.rs)}</td></tr>`).join('')}
+    ${lts.map(x => `<tr><td>${esc(x.nome)}</td><td>${f0(x.vacasMed)}</td><td>${R$(x.rsVaca)}</td><td class="b">${R$0(x.rs)}</td></tr>`).join('')}
     <tr class="tot"><td>Total</td><td>${f0(lts.reduce((t, x) => t + (x.vacasMed || 0), 0))}</td><td>${R$(C.rsVacaDia)}</td><td class="b">${R$0(C.total)}</td></tr></tbody></table>
-    ${est1 ? `<p class="dica">* Teve dia sem trato confirmado pelo tratador: a conta usa as vacas × dieta.</p>` : ''}
-    ${C.litros && C.diasLeite < C.dias ? `<p class="dica">* Por litro: só os ${C.diasLeite} dias que têm leite lançado no app Produção diária.</p>` : ''}
+    <p class="dica">${C.total ? `Só entram os tratos salvos: ${lts.reduce((t, x) => t + x.diasCom, 0)} ${lts.reduce((t, x) => t + x.diasCom, 0) === 1 ? 'dia de lote' : 'dias de lote'} no período.` : 'Nenhum trato salvo no período: o custo entra quando os tratos forem salvos pelos tratadores ou lançados em Sobras → Tratos do dia.'}</p>
+    ${C.litros && C.diasLeite < C.dias ? `<p class="dica">* Por litro: só os ${C.diasLeite} ${C.diasLeite === 1 ? 'dia' : 'dias'} com todos os lotes tratados e o leite lançado.</p>` : ''}
     <details class="cu-det"><summary>Por ingrediente</summary>
       <table class="tab"><thead><tr><th>Ingrediente</th><th>Quilos</th><th>Total</th><th>%</th></tr></thead><tbody>
       ${C.porProd.map(o => `<tr><td>${esc(nomeProd(o.id) || o.nome)}</td><td>${f0(o.kg)}</td><td class="b">${P.itens[o.id] == null ? '<span class="cu-sem">sem preço</span>' : R$0(o.rs)}</td><td>${C.total && P.itens[o.id] != null ? pct0((o.rs / C.total) * 100) + '%' : '—'}</td></tr>`).join('')}</tbody></table>

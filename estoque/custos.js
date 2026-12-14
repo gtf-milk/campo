@@ -1,5 +1,5 @@
 // Custos da alimentação (só no app dos líderes): preço de cada ingrediente (R$/kg, da "dieta aberta" do Paulo)
-// × o que os lotes comeram (tratos confirmados pelos tratadores; sem confirmação, estimado pelas vacas × dieta).
+// × o que os lotes comeram: só os tratos salvos (pelos tratadores ou lançados pelo líder). Dia sem trato salvo não entra (fica zerado).
 function carregar(src, global) {
   if (window[global]) return Promise.resolve(window[global]);
   return new Promise((ok, erro) => {
@@ -45,12 +45,13 @@ export function calcCustos({ tab, M, precos, de, ate, hoje, sobras, lotesSob, mo
   for (let d = de; d <= ate; d = maisDias(d, 1)) dias.push(d);
   const porLote = tab.lotes.map(l => ({ l, nome: nomeLote(l), rs: 0, kg: 0, vacasDia: 0, diasCom: 0, estimados: 0 }));
   const porProd = {}, semPreco = new Set();
-  let total = 0, diasEst = 0, diasParc = 0; const rsDiaDe = {};
+  let total = 0, diasEst = 0, diasParc = 0; const rsDiaDe = {}, completo = {};
   for (const d of dias) {
-    let estDia = false, rsD = 0;
+    let estDia = false, rsD = 0, falta = false;
     porLote.forEach(x => {
       const c = M.consumoLote(x.l, d);
-      if (!c || !(c.vacas > 0)) return;
+      if (c && c.estimado && c.vacas > 0) falta = true; // lote com vacas e sem trato salvo
+      if (!c || !(c.vacas > 0) || c.estimado) return; // sem trato salvo nesse dia: não entra
       let rs = 0, kg = 0;
       for (const [id, q] of Object.entries(c.kg)) {
         if (!(q > 0)) continue;
@@ -67,7 +68,7 @@ export function calcCustos({ tab, M, precos, de, ate, hoje, sobras, lotesSob, mo
       if (c.parcial) diasParc++;
     });
     if (estDia) diasEst++;
-    rsDiaDe[d] = rsD;
+    rsDiaDe[d] = rsD; completo[d] = rsD > 0 && !falta;
   }
   porLote.forEach(x => { x.rsVaca = x.vacasDia ? x.rs / x.vacasDia : null; x.vacasMed = x.diasCom ? x.vacasDia / x.diasCom : null; x.rsKg = x.kg ? x.rs / x.kg : null; });
   const vacasDia = porLote.reduce((t, x) => t + x.vacasDia, 0);
@@ -89,10 +90,10 @@ export function calcCustos({ tab, M, precos, de, ate, hoje, sobras, lotesSob, mo
   }
   // leite (Produção diária) no período: custo de toda a comida ÷ litros produzidos, como na planilha do Paulo; só os dias que têm leite lançado
   let litros = 0, diasLeite = 0, rsComLeite = 0;
-  for (const d of dias) { const L = leite ? leite(d) : null; if (L > 0) { litros += L; diasLeite++; rsComLeite += rsDiaDe[d] || 0; } }
+  for (const d of dias) { const L = leite ? leite(d) : null; if (L > 0 && completo[d]) { litros += L; diasLeite++; rsComLeite += rsDiaDe[d] || 0; } } // só dias com todos os lotes tratados
   const precoLeite = precos && precos.leite ? precos.leite : null;
   return {
-    de, ate, dias: dias.length, total, rsDia: dias.length ? total / dias.length : 0, rsVacaDia: vacasDia ? total / vacasDia : null,
+    de, ate, dias: dias.length, diasTrato: dias.filter(d => rsDiaDe[d] > 0).length, total, rsDia: dias.filter(d => rsDiaDe[d] > 0).length ? total / dias.filter(d => rsDiaDe[d] > 0).length : 0, rsVacaDia: vacasDia ? total / vacasDia : null,
     porLote, porProd: Object.values(porProd).filter(o => o.kg > 0).sort((a, b) => b.rs - a.rs), semPreco: [...semPreco],
     diasEst, diasParc, sobraKg, sobraRs, baixas, litros, diasLeite,
     rsLitro: litros > 0 ? rsComLeite / litros : null,
@@ -120,7 +121,7 @@ export async function pdfCustos(C, app) {
   doc.setFontSize(8.5); doc.text(`Gerado em ${new Date().toLocaleDateString('pt-BR')} pelo app ${app || 'Trato e Estoque'}`, W - M, 22, { align: 'right' });
   y = 42;
   const caixa = (x, t, v) => { doc.setDrawColor(...LINHA); doc.roundedRect(x, y - 6, 58, 17, 2, 2); doc.setTextColor(...CINZA); doc.setFontSize(8.5); doc.text(t, x + 3, y - 1); doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(v, x + 3, y + 7); doc.setFont('helvetica', 'normal'); };
-  caixa(M, 'Total no período', R(C.total)); caixa(M + 62, 'Por dia', R(C.rsDia)); caixa(M + 124, 'Por vaca por dia', R(C.rsVacaDia)); y += 18;
+  caixa(M, 'Total no período', R(C.total)); caixa(M + 62, 'Por dia (dias com trato)', R(C.rsDia)); caixa(M + 124, 'Por vaca por dia', R(C.rsVacaDia)); y += 18;
   if (C.litros > 0) { caixa(M, 'Leite no período', Math.round(C.litros).toLocaleString('pt-BR') + ' L'); caixa(M + 62, 'Custo por litro de leite', R(C.rsLitro) + (C.diasLeite < C.dias ? ' *' : '')); if (C.precoLeite && C.rsLitro != null) caixa(M + 124, `% do preço do leite (${R(C.precoLeite)})`, (C.rsLitro / C.precoLeite * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%'); y += 18; }
   const tabela = (tit, cab, larg, linhas) => {
     cabe(16); y += 4; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(tit, M, y); y += 6;
@@ -137,9 +138,9 @@ export async function pdfCustos(C, app) {
     ['Foi para as bezerras', kg(C.baixas.bezerras.kg), R(C.baixas.bezerras.rs)], ['Outros motivos', kg(C.baixas.outro.kg), R(C.baixas.outro.rs)]].filter((x, i) => i === 0 || x[1] !== '0 kg'));
   cabe(16); y += 2; doc.setFontSize(8.5); doc.setTextColor(...CINZA);
   const notas = [`Preços: ${C.precos && C.precos.aba ? C.precos.aba : 'planilha do Paulo'}${C.precos && C.precos.data ? ' (' + dm(C.precos.data) + '/' + C.precos.data.slice(0, 4) + ')' : ''}.`,
-    'Quilos dos tratos confirmados pelos tratadores. Lote com * = teve dia sem trato confirmado, estimado pelas vacas × dieta.', 'Sobras de cocho: kg pesado × custo por kg da dieta do lote (água conta no peso, como na planilha do Paulo).'];
+    'Só entram os tratos salvos (pelos tratadores ou lançados em Sobras → Tratos do dia). Dia sem trato salvo não entra no custo.', 'Sobras de cocho: kg pesado × custo por kg da dieta do lote (água conta no peso, como na planilha do Paulo).'];
   if (C.semPreco.length) notas.push('Sem preço (não entram no custo): ' + C.semPreco.join(', ') + '.');
-  if (C.litros > 0 && C.diasLeite < C.dias) notas.push(`* Custo por litro só com os ${C.diasLeite} dias que têm leite lançado no app Produção diária.`);
+  if (C.litros > 0 && C.diasLeite < C.dias) notas.push(`* Custo por litro só com os ${C.diasLeite} dias que têm todos os lotes tratados e o leite lançado no app Produção diária.`);
   notas.forEach(t => { const ls = doc.splitTextToSize(t, W - 2 * M); cabe(ls.length * 4); if (/Sem preço/.test(t)) doc.setTextColor(...VERM); doc.text(ls, M, y); doc.setTextColor(...CINZA); y += ls.length * 4 + 1; });
   return doc.output('blob');
 }
