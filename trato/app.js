@@ -1,6 +1,7 @@
 // Trato GTF — app dos tratadores (GTF Milk). Só trato e sobras: nenhum dado de produção de leite.
 // Os dados ficam neste celular; as sobras vão para o Ivonei por planilha (WhatsApp) e ele importa no app Produção.
 import { TRATO_PADRAO } from './trato-padrao.js';
+import { envio, envioIniciar, envioAgendar, envioLigar, envioDesligar, envioDiasOk, EMAIL_TRAT } from './envio.js';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
@@ -10,7 +11,7 @@ const K_SOB = 'tr.sobras.v1', K_SOBR = 'tr.sobras.rasc.v1', K_ENV = 'tr.enviados
 
 // ---------- armazenamento ----------
 const ler = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
-const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); if (k === K_TRREG || k === K_SOB) setTimeout(() => envioAgendar(), 0); return true; } catch { return false; } };
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 let cfg = ler(K_CFG, null), sobras = ler(K_SOB, {}), sobRasc = ler(K_SOBR, {}), enviados = ler(K_ENV, {}), tratosReg = ler(K_TRREG, {});
 
@@ -39,6 +40,7 @@ function toast(t) {
 // ---------- ícones ----------
 const ICO = {
   trato: '<path d="M12 22V7"/><path d="M12 7c-2.2 0-3.5-1.6-3.5-4 2.2 0 3.5 1.6 3.5 4Zm0 0c2.2 0 3.5-1.6 3.5-4-2.2 0-3.5 1.6-3.5 4Z"/><path d="M12 12c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/><path d="M12 17c-2.4 0-4-1.5-4.3-3.8 2.4 0 4 1.5 4.3 3.8Zm0 0c2.4 0 4-1.5 4.3-3.8-2.4 0-4 1.5-4.3 3.8Z"/>',
+  calendario: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>',
   cocho: '<path d="M2.5 9h19l-2 9.5a1.5 1.5 0 0 1-1.5 1.2H6a1.5 1.5 0 0 1-1.5-1.2Z"/><path d="M5 9c.8-2.6 3.6-4.5 7-4.5s6.2 1.9 7 4.5"/>',
   ocorr: '<path d="M5 21V4"/><path d="M5 4h11l-2.2 4L16 12H5"/>',
   grafico: '<path d="M3 3v18h18"/><path d="m6.5 15 4-5 3.5 3 6-7"/>',
@@ -107,8 +109,26 @@ function telaEscolherLote(tab) {
     <div class="tr-lotes">${tab.lotes.map((x, i) => { const e = estadoTrato(x), f = e.slots.filter(y => y.t).length;
       return `<button class="tr-lote ${f === e.N ? 'feito' : ''}" data-lote="${i}"><b>${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}</b><span>${e.slots.map(y => `${e.N > 1 ? turnoNome(y.k, e.N) + ': ' : ''}${y.t ? `✓ ${y.t.vacas} vacas` : 'falta'}`).join(' · ')}</span></button>`; }).join('')}</div>
   </section>
+  ${historicoHtml(tab)}
   ${cartaoEnvio()}
-  <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.</span></p>`;
+  <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.${VERSAO ? `<br><small>Versão do app: ${VERSAO}</small>` : ''}</span></p>`;
+}
+// dias passados: quantas vacas foram salvas em cada trato (só olhar, não muda nada)
+let histDia = null;
+function historicoHtml(tab) {
+  const ontem = maisDias(hoje(), -1), dias = [...new Set(Object.values(tratosReg).map(t => t.dia).filter(d => d < hoje()))].sort();
+  if (!dias.length) return '';
+  const dia = histDia && dias.includes(histDia) ? histDia : dias[dias.length - 1], i = dias.indexOf(dia);
+  const dt = deIso(dia), nome = dia === ontem ? 'Ontem' : SEMANA_L[dt.getDay()];
+  const linhas = tab.lotes.map(l => {
+    const N = NT(l), ts = Object.values(tratosReg).filter(t => t.dia === dia && t.aba === l.aba).sort((a, b) => ((a.ordem || 1) - (b.ordem || 1)) || (a.em < b.em ? -1 : 1));
+    const ativos = ts.filter(t => !t.cancelado), canc = ts.filter(t => t.cancelado);
+    const partes = Array.from({ length: N }, (_, k) => { const t = ativos.find(x => (x.ordem || 1) === k + 1); return `${N > 1 ? turnoNome(k + 1, N) + ': ' : ''}${t ? `<b>${t.vacas}</b> vacas${(t.alteracoes || []).length ? ` <small>(alterado, era ${t.alteracoes[0].antes})</small>` : ''}` : '<span class="falta">não salvo</span>'}`; });
+    return `<li><span class="hl">${esc(nomeLote(l))}</span><span>${partes.join(' · ')}${canc.length ? ` <small>· ${canc.length === 1 ? '1 cancelado' : canc.length + ' cancelados'}</small>` : ''}</span></li>`;
+  }).join('');
+  return `<section class="card">${tit('calendario', 'Dias anteriores')}
+    <div class="hist-nav"><button class="ic-btn" data-hd="${i > 0 ? dias[i - 1] : ''}" ${i > 0 ? '' : 'disabled'} aria-label="Dia anterior">‹</button><b>${nome}, ${dt.getDate()} de ${MESES[dt.getMonth()]}</b><button class="ic-btn" data-hd="${i < dias.length - 1 ? dias[i + 1] : ''}" ${i < dias.length - 1 ? '' : 'disabled'} aria-label="Próximo dia">›</button></div>
+    <ul class="hist">${linhas}</ul></section>`;
 }
 function dietaTrato(l, t, N) { // tabela do trato salvo (abre só quando o tratador toca nele)
   const vacas = t.vacas, n = t.n || N, tot = l.itens.reduce((s2, i) => s2 + i.kg, 0);
@@ -167,7 +187,7 @@ function telaTrato() {
   ${meio}
   ${digitando || alt || canc ? `<section class="card tr-fechada">${ic('cadeado')}<p>A dieta abre depois de salvar o número de vacas.</p></section>` : ''}
   ${cartaoEnvio()}
-  <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.</span></p>`;
+  <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.${VERSAO ? `<br><small>Versão do app: ${VERSAO}</small>` : ''}</span></p>`;
 }
 
 // ---------- sobras do dia ----------
@@ -260,7 +280,8 @@ function sbRascunho() {
 // envio para o Ivonei: um dia está pendente se nunca foi enviado ou se foi alterado depois do envio
 const marcaTr = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
 const mudouTrato = d => Object.values(tratosReg).some(t => t.dia === d && (!enviados[d] || marcaTr(t) > enviados[d]));
-const pendentes = () => [...new Set([...Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])), ...Object.values(tratosReg).map(t => t.dia).filter(mudouTrato)])].sort();
+const pendentesWpp = () => [...new Set([...Object.keys(sobras).filter(k => sbTemDados(sobras[k]) && (!enviados[k] || (sobras[k].alteradoEm || sobras[k].salvoEm || '') > enviados[k])), ...Object.values(tratosReg).map(t => t.dia).filter(mudouTrato)])].sort();
+const pendentes = () => { const ok = envio.estado === 'desligado' ? {} : envioDiasOk(); return pendentesWpp().filter(d => !ok[d]); };
 function sbEstado() {
   const r = sobras[sb.dia];
   if (sb.modo === 'salvo') {
@@ -306,12 +327,19 @@ function telaSobras() {
   ${sbAcoes(dt)}`;
 }
 function cartaoEnvio() {
+  const ligado = envio.estado !== 'desligado' && envio.estado !== 'saiu';
+  if (ligado) {
+    const f = envio.faltam, semNet = !navigator.onLine;
+    if (envio.estado === 'sem-permissao') return `<div class="envio" id="envio"><span class="envio-t">${ic('enviar')}<span><b>O banco ainda não aceita o envio</b><small>Fale com o Ivonei. Enquanto isso, mande pelo WhatsApp.</small></span></span>${pendentes().length ? `<button class="btn amb full" data-act="sb-enviar">Enviar pelo WhatsApp</button>` : ''}</div>`;
+    if (!f) return `<div class="envio ok-env" id="envio">${ic('enviar')}<span><b>Tudo enviado ao Ivonei</b><small>Envio automático ligado${envio.ultimo ? ` · último envio ${quando(envio.ultimo)}` : ''}</small></span></div>`;
+    return `<div class="envio" id="envio"><span class="envio-t">${ic('enviar')}<span><b>${f === 1 ? '1 registro' : f + ' registros'} para subir</b><small>${semNet ? 'Sem internet: vai sozinho quando tiver sinal.' : 'Enviando…'}</small></span></span></div>`;
+  }
   const p = pendentes();
   if (!p.length) {
     const ult = Object.values(enviados).sort().pop();
-    return ult ? `<div class="envio ok-env">${ic('enviar')}<span><b>Tudo enviado ao Ivonei</b><small>Último envio em ${quando(ult)}</small></span></div>` : '';
+    return ult ? `<div class="envio ok-env" id="envio">${ic('enviar')}<span><b>Tudo enviado ao Ivonei</b><small>Último envio em ${quando(ult)}</small></span></div>` : '';
   }
-  return `<div class="envio">
+  return `<div class="envio" id="envio">
     <span class="envio-t">${ic('enviar')}<span><b>${p.length === 1 ? '1 dia' : p.length + ' dias'} para enviar ao Ivonei</b><small>tratos confirmados e sobras</small><small>${p.map(dm).join(', ')}</small></span></span>
     <button class="btn amb full" data-act="sb-enviar">Enviar pelo WhatsApp</button></div>`;
 }
@@ -383,11 +411,22 @@ function telaAjustes() {
   <section class="card">${tit('cadeado', 'Trocar o PIN')}
     <div class="grid2">${pinIn('cf-pin1', 'PIN novo')}${pinIn('cf-pin2', 'Repita')}</div>
     <button class="btn lin full" style="margin-top:12px" data-act="aj-pin">Trocar o PIN</button></section>
+  <section class="card">${tit('enviar', 'Envio automático pela internet')}
+    ${envio.estado === 'desligado' || envio.estado === 'saiu'
+      ? `<p class="dica" style="margin:0 0 10px">Ligado, cada trato e sobra salvos vão sozinhos para o Ivonei quando tiver internet. Sem sinal, guarda e manda depois.</p>
+    <p class="dica" style="margin:0 0 6px">Login dos tratadores: <b>${EMAIL_TRAT}</b></p>
+    <div class="f"><label for="aj-nsenha">Senha do login dos tratadores</label><input class="txt" id="aj-nsenha" type="password" autocomplete="off" autocapitalize="none"></div>
+    ${envio.erro ? `<p class="dica" style="color:var(--danger);font-weight:700">${envio.erro.includes('credential') || envio.erro.includes('password') || envio.erro.includes('user') ? 'Senha errada.' : envio.erro.includes('network') ? 'Sem internet agora.' : 'Não ligou (' + esc(envio.erro) + ').'}</p>` : ''}
+    <button class="btn pri full" style="margin-top:12px" data-act="aj-nligar">Ligar envio automático</button>`
+      : `<p class="dica" style="margin:0 0 10px"><b style="color:var(--brand)">Ligado ✓</b> ${envio.estado === 'ligando' ? '· ligando…' : envio.estado === 'sem-permissao' ? '· o banco ainda não aceita (falta a regra no Firebase)' : envio.faltam ? `· ${envio.faltam} para subir` : '· tudo enviado'}${envio.ultimo ? ` · último envio ${quando(envio.ultimo)}` : ''}</p>
+    <button class="btn lin full" data-act="aj-ndesligar">Desligar</button>`}
+  </section>
   <section class="card">${tit('info', 'Sobre')}
-    <p class="dica" style="margin:0">Dieta de <b>${tab.data ? tab.data.split('-').reverse().join('/') : '—'}</b> (${esc(tab.arquivo || '')}).<br>As sobras ficam guardadas neste celular e vão para o Ivonei pelo botão Enviar. Este app não tem nenhum dado de produção de leite.<br>Versão ${esc(document.querySelector('script[type=module]')?.src.split('v=')[1] || '')}</p></section>
+    <p class="dica" style="margin:0">Dieta de <b>${tab.data ? tab.data.split('-').reverse().join('/') : '—'}</b> (${esc(tab.arquivo || '')}).<br>Os tratos e as sobras ficam guardados neste celular e vão para o Ivonei sozinhos pela internet (envio automático) ou pelo WhatsApp. Este app não tem nenhum dado de produção de leite.</p></section>
   <button class="btn lin full grande-b" data-act="aj-sair">Travar e sair</button>`;
 }
 
+const VERSAO = (() => { try { const v = new URL(document.querySelector('script[src*="app.js"]').src).searchParams.get('v') || ''; const m = v.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/); return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : v; } catch { return ''; } })();
 // ---------- desenho ----------
 function render() {
   const nav = $('nav'); nav.hidden = view === 'config' || view === 'ajustes';
@@ -434,6 +473,7 @@ document.addEventListener('click', async e => {
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
   if (d.cfnome) { cf.nome = d.cfnome; cf.outro = false; render(); return; }
+  if (d.hd) { histDia = d.hd; render(); return; }
   if (d.lote != null && d.lote !== '') { trVer = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
@@ -469,6 +509,13 @@ document.addEventListener('click', async e => {
       if (!nome) { toast(cf.outro ? 'Escreva o nome do tratador.' : 'Escolha o nome.'); return; }
       cfg = { ...cfg, nome }; gravar(K_CFG, cfg); render(); toast(`Nome salvo: ${nome}.`); return;
     }
+    case 'aj-nligar': {
+      const sn = ($('#aj-nsenha') || {}).value || ''; if (!sn) { toast('Digite a senha do login dos tratadores.'); return; }
+      b.disabled = true; b.textContent = 'Ligando…';
+      try { await envioLigar(sn); toast('Envio automático ligado ✓'); } catch { toast('Não ligou: confira a senha e a internet.'); }
+      render(); return;
+    }
+    case 'aj-ndesligar': await envioDesligar(); render(); toast('Envio automático desligado.'); return;
     case 'aj-pin': {
       const p1 = $('#cf-pin1').value, p2 = $('#cf-pin2').value;
       if (!/^\d{4}$/.test(p1)) { toast('O PIN precisa ter 4 números.'); return; }
@@ -531,6 +578,11 @@ document.addEventListener('click', async e => {
 
 // ---------- início ----------
 render();
+envioIniciar(() => ({ tratos: tratosReg, sobras, tratador: cfg && cfg.nome }), () => {
+  const a = document.activeElement, dig = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), el = $('#envio');
+  if (view === 'ajustes' || view === 'config') { if (!dig) render(); return; }
+  if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf')) render();
+});
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;

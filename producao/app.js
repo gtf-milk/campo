@@ -8,7 +8,7 @@ import { APP } from './modo.js';
 import { TRATO_PADRAO } from './trato-padrao.js';
 import { calcRel, dm as dmR } from './relatorio-sobras.js';
 import { produtosDaDieta, motor, saldo, previsao, normNome } from './estoque.js';
-import { nuvem, nuvemIniciar, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
+import { nuvem, nuvemIniciar, nuvemCampo, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -682,23 +682,54 @@ function sbImpHtml() {
       <div class="row"><button class="btn lin" data-act="sb-imp-nao">Cancelar</button><button class="btn pri" data-act="sb-imp-sim">Confirmar e juntar</button></div>`
     : `<p class="dica" style="margin:0 0 12px">Nada novo: tudo o que veio já está igual no seu app.</p><button class="btn lin full" data-act="sb-imp-nao">Fechar</button>`}</div>`;
 }
-function sbImportar() {
-  const agora = new Date().toISOString(), t = sbImp.tratador || 'tratador';
+// junta o que veio de um tratador (planilha do WhatsApp ou envio automático pela internet)
+function juntarTratador(imp, origem) {
+  const agora = new Date().toISOString(), t = imp.tratador || 'tratador';
   let nd = 0, nt = 0;
-  for (const t of [...sbImp.tr.novos, ...sbImp.tr.cancel, ...(sbImp.tr.altera || [])]) { tratosReg[t.id] = t; nt++; }
-  if (nt && !gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
-  for (const x of sbImp.plano) {
+  for (const tr of [...imp.tr.novos, ...imp.tr.cancel, ...(imp.tr.altera || [])]) { tratosReg[tr.id] = tr; nt++; }
+  if (nt && !gravar(K_TRR, tratosReg)) return { erro: true, nd, nt };
+  for (const x of imp.plano) {
     if (!x.novos.length && !x.trocas.length) continue;
-    const vem = sbImp.dias[x.dia], velho = sobras[x.dia], r = velho ? JSON.parse(JSON.stringify(velho)) : { lotes: {} };
+    const vem = imp.dias[x.dia], velho = sobras[x.dia], r = velho ? JSON.parse(JSON.stringify(velho)) : { lotes: {} };
     for (const k of [...x.novos, ...x.trocas]) r.lotes[k] = { ...vem.lotes[k], por: t };
     const nomes = new Set(String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean)); nomes.add(t); r.tratador = [...nomes].join('/');
     if (vem.obs && !String(r.obs || '').includes(vem.obs)) r.obs = r.obs ? `${r.obs} · ${t}: ${vem.obs}` : `${t}: ${vem.obs}`;
-    r.importado = [...(r.importado || []), { de: t, em: agora }].slice(-10);
-    if (velho) { r.alteradoEm = agora; r.alteracoes = [...(velho.alteracoes || []), { em: agora, antes: sbLimpoSem(velho), origem: `importado de ${t}` }].slice(-10); }
+    r.importado = [...(r.importado || []), { de: t, em: agora, ...(origem ? { por: origem } : {}) }].slice(-10);
+    if (velho) { r.alteradoEm = agora; r.alteracoes = [...(velho.alteracoes || []), { em: agora, antes: sbLimpoSem(velho), origem: `${origem === 'internet' ? 'enviado pelo celular de' : 'importado de'} ${t}` }].slice(-10); }
     else r.salvoEm = agora;
     sobras[x.dia] = r; nd++;
   }
-  if (nd && !gravar(K_SOB, sobras)) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+  if (nd && !gravar(K_SOB, sobras)) return { erro: true, nd, nt };
+  return { nd, nt };
+}
+const K_CAMPO = 'prod.campo.vistos.v1';
+const REGRA_CAMPO = `    // App dos tratadores (Trato GTF): o login dos tratadores so envia; quem ve producao e estoque le.
+    match /trato_campo/{id} {
+      allow create, update: if logado() && request.auth.token.email == 'gtfmilk.campo+tratadores@gmail.com';
+      allow read: if admin() || (lider() && perfil().get('podeProducao', false) == true);
+      allow delete: if admin();
+    }`;
+function chegouDoCampo(docs) { // envio automático dos celulares dos tratadores
+  const vistos = ler(K_CAMPO, {}), porT = {};
+  for (const [id, x] of Object.entries(docs || {})) {
+    if (!x || !x.d || vistos[id] === x.marca) continue;
+    const t = x.tratador || 'tratador', g = (porT[t] = porT[t] || { tratador: t, dias: {}, tratos: {}, ids: [] });
+    if (x.tipo === 'trato' && x.d.id) g.tratos[x.d.id] = x.d; else if (x.tipo === 'sobra' && x.dia) g.dias[x.dia] = x.d;
+    g.ids.push([id, x.marca]);
+  }
+  const msgs = [];
+  for (const g of Object.values(porT)) {
+    const r = juntarTratador({ tratador: g.tratador, dias: g.dias, plano: sbPlano(g.dias), tr: trPlano(g.tratos) }, 'internet');
+    if (r.erro) return;
+    for (const [id, m] of g.ids) vistos[id] = m;
+    if (r.nd || r.nt) msgs.push(`${g.tratador}: ${[r.nt ? (r.nt === 1 ? '1 trato' : r.nt + ' tratos') : '', r.nd ? (r.nd === 1 ? 'sobras de 1 dia' : `sobras de ${r.nd} dias`) : ''].filter(Boolean).join(' e ')}`);
+  }
+  gravar(K_CAMPO, vistos);
+  if (msgs.length) { renderSeguro(); toast(`Chegou pela internet · ${msgs.join(' · ')} ✓`); }
+}
+function sbImportar() {
+  const t = sbImp.tratador || 'tratador', { erro, nd, nt } = juntarTratador(sbImp);
+  if (erro) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
   sbImp = null; sb.form = null; render(); scrollTo(0, 0);
   toast(`${t}: ${nd ? (nd === 1 ? '1 dia de sobras' : nd + ' dias de sobras') : ''}${nd && nt ? ' e ' : ''}${nt ? (nt === 1 ? '1 trato' : nt + ' tratos') : ''} ✓`);
 }
@@ -1138,7 +1169,8 @@ function telaConta() {
   const cab = `<section class="card">${tit('nuvem', 'Conta do GTF Milk')}<p style="margin:0 0 6px"><b>${esc(nuvem.email)}</b></p>`;
   if (e === 'ok') return cab + `<div class="aviso ok" style="margin:0"><b>✓ Ligado ao banco da fazenda</b><br><small>Produção, sobras e estoque iguais para todos os líderes com acesso. Sem sinal, o app guarda no celular e manda depois.${nuvem.ultimo ? ` Última atualização ${quando(nuvem.ultimo)}.` : ''}</small></div>
     <button class="btn lin full" style="margin-top:12px" data-act="ct-sair">Sair da conta</button></section>
-    ${adm ? `<section class="card">${tit('rebanho', 'Quem vê')}<p class="dica" style="margin:0">Para a Ana, o Fahdo ou outro líder: no GTF Milk, Admin → Equipe → marque <b>Pode ver produção e estoque</b>. Eles entram neste app com o mesmo e-mail e senha do GTF Milk.</p></section>` : ''}`;
+    ${adm ? `<section class="card">${tit('rebanho', 'Quem vê')}<p class="dica" style="margin:0">Para a Ana, o Fahdo ou outro líder: no GTF Milk, Líderes → Editar → marque <b>Pode ver produção e estoque</b>. Eles entram neste app com o mesmo e-mail e senha do GTF Milk.</p></section>` : ''}
+    ${APP.id === 'trato' ? `<section class="card">${tit('cocho', 'Envio automático dos tratadores')}${nuvem.campo === 'ok' ? `<p class="dica" style="margin:0"><b style="color:var(--brand)">✓ Recebendo</b>: o que os tratadores salvam chega sozinho aqui quando o celular deles tem internet.</p>` : nuvem.campo === 'permission-denied' && adm ? `<p class="dica" style="margin:0 0 8px">O banco ainda não aceita o envio dos tratadores. No Firebase → Firestore → Regras, cole este bloco acima de <code>// Todo o resto fica fechado.</code> e publique:</p><pre class="regra">${esc(REGRA_CAMPO)}</pre>` : `<p class="dica" style="margin:0">Conectando…</p>`}</section>` : ''}`;
   if (e === 'lendo') return cab + `<p class="dica">Conectando ao banco da fazenda…</p></section>`;
   if (e === 'sem-permissao') return cab + (adm ? `<div class="aviso est-al" style="margin:0"><b>O banco ainda não aceita estes dados.</b><br><small>Falta publicar a regra no Firebase (uma vez só). Enquanto isso, tudo fica neste celular e sobe sozinho quando a regra estiver publicada.</small></div>
     <ol class="passos"><li>No computador, abra <b>console.firebase.google.com</b> → projeto <b>gtf-milk-campo</b> → Firestore Database → <b>Regras</b>.</li><li>Cole o bloco abaixo <b>antes das duas últimas linhas</b> que têm só <code>}</code>.</li><li>Toque em <b>Publicar</b> e depois em <b>Tentar de novo</b> aqui.</li></ol>${regra}`
@@ -1374,6 +1406,7 @@ async function exportar(compartilhar, botao) {
 if (!TRATO && !Object.keys(dias).length && !ler(K_SEM, false) && !ler('prod.nuvem.on', false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
 montarNav();
 render();
+if (APP.id === 'trato') nuvemCampo(chegouDoCampo);
 nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta') renderSeguro(); });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {

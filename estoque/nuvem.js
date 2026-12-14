@@ -70,6 +70,21 @@ function montar(k, docs) { // docs: { docId: dado }
 const dono = id => (id.startsWith('dia_') ? 'prod.dias.v1' : id.startsWith('sob_') ? 'prod.sobras.v1' : id.startsWith('tra_') ? 'prod.tratos.v1' : id.startsWith('ep_') || id.startsWith('em_') || id === 'ecfg' ? K_EST : Object.keys(DOCS).find(k => DOCS[k] === id));
 
 export const nuvem = { estado: ler(K_ON, false) ? 'entrando' : 'desligado', email: '', erro: '', ultimo: null };
+let pararCampo = null, aoCampo = null, tentarCampo = 0; // o que os celulares dos tratadores mandam sozinhos (coleção trato_campo)
+export function nuvemCampo(cb) { aoCampo = cb; }
+function ouvirCampo() {
+  if (!aoCampo || APP.id !== 'trato' || !db) return;
+  if (pararCampo) { pararCampo(); pararCampo = null; }
+  clearTimeout(tentarCampo);
+  pararCampo = FB.onSnapshot(FB.collection(db, 'trato_campo'), { includeMetadataChanges: false }, snap => {
+    const docs = {}; snap.forEach(d => { docs[d.id] = d.data(); });
+    if (nuvem.campo !== 'ok') { nuvem.campo = 'ok'; aoEstado(); }
+    try { aoCampo(docs); } catch (e) { console.warn('campo', e); }
+  }, err => {
+    pararCampo = null; nuvem.campo = (err && err.code) || 'erro'; aoEstado();
+    tentarCampo = setTimeout(() => { if (auth && auth.currentUser) ouvirCampo(); }, 60000);
+  });
+}
 let FB = null, auth = null, db = null, parar = null, sombra = ler(K_SOMBRA, {}), aoMudar = () => {}, aoEstado = () => {}, juntou = false;
 const salvarSombra = () => gravarLocal(K_SOMBRA, sombra);
 const status = (e, extra = {}) => { Object.assign(nuvem, { estado: e }, extra); aoEstado(); };
@@ -113,7 +128,7 @@ export async function entrar(email, senha) {
   try { await FB.signInWithEmailAndPassword(auth, email.trim(), senha); }
   catch (e) { const c = (e && e.code) || ''; status('desligado', { erro: c }); throw e; }
 }
-export async function sair() { if (!FB) return; if (parar) { parar(); parar = null; } gravarLocal(K_ON, false); await FB.signOut(auth); sombra = {}; salvarSombra(); status('desligado', { email: '' }); }
+export async function sair() { if (!FB) return; if (parar) { parar(); parar = null; } if (pararCampo) { pararCampo(); pararCampo = null; } gravarLocal(K_ON, false); await FB.signOut(auth); sombra = {}; salvarSombra(); status('desligado', { email: '' }); }
 export async function esqueci(email) { await carregarFB(); await FB.sendPasswordResetEmail(auth, email.trim()); }
 
 // celular → banco: só o que mudou desde a última vez
@@ -142,7 +157,7 @@ function receber(snap) {
   snap.forEach(d => { const x = d.data(); if (x && 'd' in x) remoto[d.id] = x.d; });
   if (!juntou) {
     if (snap.metadata && snap.metadata.fromCache) { status('lendo'); return; } // espera a resposta do servidor antes de juntar
-    juntar(remoto); juntou = true;
+    juntar(remoto); juntou = true; ouvirCampo();
   } else aplicar(remoto);
   status('ok', { ultimo: new Date().toISOString(), erro: '' });
 }
