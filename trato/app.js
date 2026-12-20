@@ -2,7 +2,7 @@
 // Cada tratador entra com o usuário e a senha dele (cadastrados pelo Ivonei no GTF Milk). O que ele salva fica no celular
 // e sobe sozinho para o banco da fazenda; o WhatsApp fica de reserva.
 import { TRATO_PADRAO } from './trato-padrao.js';
-import { envio, envioIniciar, envioAgendar, envioDiasOk, historico, conta, entrar, sairConta } from './envio.js';
+import { envio, envioIniciar, envioAgendar, envioDiasOk, historico, conta, entrar, sairConta, criado } from './envio.js';
 import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
 
@@ -635,7 +635,12 @@ envioIniciar(() => ({ tratos: tratosReg, sobras, baixas }), () => {
   const hj = JSON.stringify(Object.values(historico.tratos).filter(t => t.dia === hoje()).map(t => [t.id, t.vacas, t.cancelado ? 1 : 0]).sort());
   if (hj !== ultHoje) { ultHoje = hj; if (!dig && !$('#conf') && view !== 'conta') { render(); return; } } // outro tratador salvou: aparece aqui na hora
   if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf') && view !== 'conta') render();
-}, ids => { for (const id of ids) delete tratosReg[id]; gravar(K_TRREG, tratosReg); if (trVer && ids.includes(trVer)) trVer = null; render(); });
+}, ids => { for (const id of ids) delete tratosReg[id]; gravar(K_TRREG, tratosReg); if (trVer && ids.includes(trVer)) trVer = null; render(); },
+c => { // o administrador começou do zero: o que este celular tem de antes sai
+  const fora = o => { let m = false; for (const [k, x] of Object.entries(o)) if (criado(x) < c) { delete o[k]; m = true; } return m; };
+  if (fora(tratosReg)) gravar(K_TRREG, tratosReg); if (fora(sobras)) gravar(K_SOB, sobras); if (fora(sobRasc)) gravar(K_SOBR, sobRasc); if (fora(baixas)) gravar(K_BX, baixas);
+  trVer = null; trConf = null; trAlt = null; sb.form = null; render();
+});
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;

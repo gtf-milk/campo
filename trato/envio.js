@@ -26,6 +26,9 @@ export function emailDe(u) {
 const p0 = ler(K_PERFIL, null);
 export const conta = { estado: p0 ? 'dentro' : 'carregando', uid: p0 ? p0.uid : '', nome: p0 ? p0.nome : '', usuario: p0 ? p0.usuario : '', papel: p0 ? p0.papel || 'tratador' : '' };
 export const envio = { estado: 'parado', ultimo: ler('tr.nuvem.ultimo', null), faltam: 0, erro: '' };
+const K_CORTE = 'tr.corte'; // "Começar do zero" do administrador: o que foi criado antes disso não sobe mais
+export const criado = x => (x && (x.em || x.salvoEm || x._em)) || '';
+let aoCortar = () => {};
 let FB = null, auth = null, db = null, aoMudar = () => {}, aoApagar = () => {}, fonte = () => ({ tratos: {}, sobras: {}, baixas: {} }), vez = 0, pararPerfil = null;
 const st = (e, x = {}) => { Object.assign(envio, { estado: e }, x); aoMudar(); };
 
@@ -86,10 +89,11 @@ const marcaT = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(B
 const marcaS = r => r.alteradoEm || r.salvoEm || '';
 // o que tem que estar no banco: cada trato, cada dia de sobra e cada saída do estoque
 function docs() {
-  const { tratos, sobras, baixas } = fonte(), out = {}, nome = conta.nome;
-  for (const t of Object.values(tratos || {})) if (t && t.id) out['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || nome, dia: t.dia, marca: marcaT(t), d: t };
-  for (const b of Object.values(baixas || {})) if (b && b.id) out['b_' + b.id] = { tipo: 'baixa', tratador: b.tratador || nome, dia: b.dia, marca: (b.cancelado && b.cancelado.em) || b.em, d: b };
-  for (const [dia, r] of Object.entries(sobras || {})) if (r && r.lotes && Object.keys(r.lotes).length) out[`s_${slug(r.tratador || nome)}_${dia}`] = { tipo: 'sobra', tratador: r.tratador || nome, dia, marca: marcaS(r), d: r };
+  const { tratos, sobras, baixas } = fonte(), out = {}, nome = conta.nome, c = ler(K_CORTE, '');
+  const vale = x => !c || criado(x) >= c;
+  for (const t of Object.values(tratos || {})) if (t && t.id && vale(t)) out['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || nome, dia: t.dia, marca: marcaT(t), d: t };
+  for (const b of Object.values(baixas || {})) if (b && b.id && vale(b)) out['b_' + b.id] = { tipo: 'baixa', tratador: b.tratador || nome, dia: b.dia, marca: (b.cancelado && b.cancelado.em) || b.em, d: b };
+  for (const [dia, r] of Object.entries(sobras || {})) if (r && r.lotes && Object.keys(r.lotes).length && vale(r)) out[`s_${slug(r.tratador || nome)}_${dia}`] = { tipo: 'sobra', tratador: r.tratador || nome, dia, marca: marcaS(r), d: r };
   return out;
 }
 export function envioFaltam() { const ok = ler(K_OK, {}), D = docs(); return Object.entries(D).filter(([id, x]) => ok[id] !== x.marca); }
@@ -130,7 +134,10 @@ function ouvirHistorico() {
   const q = FB.query(FB.collection(db, COL), FB.where('tipo', '==', 'trato')); // a regra só deixa ler os tratos
   pararH = FB.onSnapshot(q, { includeMetadataChanges: false }, snap => {
     const ini = new Date(Date.now() - DIAS_HIST * 864e5).toISOString().slice(0, 10), o = {}, noBanco = new Set();
-    snap.forEach(d => { noBanco.add(d.id); const x = d.data(); const t = x && x.d; if (t && t.id && t.dia >= ini) o[t.id] = { id: t.id, dia: t.dia, em: t.em, aba: t.aba, lote: t.lote, vacas: t.vacas, n: t.n, ordem: t.ordem, turno: t.turno, tratador: t.tratador || x.tratador || '', ...(t.alteradoEm ? { alteradoEm: t.alteradoEm } : {}), ...(t.lancado ? { lancado: t.lancado } : {}), ...(t.alteracoes ? { alteracoes: t.alteracoes.map(a => ({ em: a.em, antes: a.antes, depois: a.depois })) } : {}), ...(t.cancelado ? { cancelado: t.cancelado } : {}) }; });
+    let mk = ''; snap.forEach(d => { if (d.id === 'corte') { const x = d.data(); mk = (x && x.corte) || ''; } });
+    if (mk && mk > ler(K_CORTE, '')) { gravar(K_CORTE, mk); aoCortar(mk); }
+    const c = ler(K_CORTE, '');
+    snap.forEach(d => { noBanco.add(d.id); const x = d.data(); const t = x && x.d; if (t && t.id && t.dia >= ini && (!c || (t.em || '') >= c)) o[t.id] = { id: t.id, dia: t.dia, em: t.em, aba: t.aba, lote: t.lote, vacas: t.vacas, n: t.n, ordem: t.ordem, turno: t.turno, tratador: t.tratador || x.tratador || '', ...(t.alteradoEm ? { alteradoEm: t.alteradoEm } : {}), ...(t.lancado ? { lancado: t.lancado } : {}), ...(t.alteracoes ? { alteracoes: t.alteracoes.map(a => ({ em: a.em, antes: a.antes, depois: a.depois })) } : {}), ...(t.cancelado ? { cancelado: t.cancelado } : {}) }; });
     historico.tratos = o; historico.estado = snap.metadata && snap.metadata.fromCache ? 'cache' : 'ok';
     if (historico.estado === 'ok') { historico.quando = new Date().toISOString(); gravar('tr.hist.quando', historico.quando); }
     gravar(K_HIST, o); tentaH = 0;
@@ -145,8 +152,8 @@ function ouvirHistorico() {
   });
 }
 function pararHistorico() { if (pararH) { pararH(); pararH = null; } }
-export function envioIniciar(f, cb, apagou) {
-  fonte = f; aoMudar = cb; if (apagou) aoApagar = apagou;
+export function envioIniciar(f, cb, apagou, cortou) {
+  fonte = f; aoMudar = cb; if (apagou) aoApagar = apagou; if (cortou) aoCortar = cortou;
   envio.faltam = envioFaltam().length;
   carregar().catch(() => { if (conta.estado === 'carregando') conta.estado = 'fora'; st('erro', { erro: 'sem-internet' }); });
   addEventListener('online', () => envioAgendar(500));

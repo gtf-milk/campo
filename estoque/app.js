@@ -12,7 +12,7 @@ import { calcCustos, rs as R$, rs0 as R$0 } from './custos.js';
 import { PRECOS_PADRAO } from './precos-padrao.js';
 import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
-import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoApagar, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
+import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoZerar, campoApagarDocs, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -664,13 +664,11 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'trato-aba': gravar(K_TABA, d.aba); render(); scrollTo(0, 0); return true;
     case 'sb-dia': { if (sobRasc[sb.dia]) toast('Esse dia ficou SEM SALVAR.'); const nd = maisDias(sb.dia, +d.d); if (nd <= hoje()) { sb.dia = nd; sb.form = null; render(); } return true; }
     case 'sb-hoje': sb.dia = hoje(); sb.form = null; render(); return true;
-    case 'ap-abrir': { const ds = Object.values(tratosReg).map(t => t.dia).sort(); ap = { de: ds[0] || hoje(), ate: hoje(), conf: false }; render(); setTimeout(() => $('#ap')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return true; }
-    case 'ap-fechar': ap = null; render(); return true;
-    case 'ap-ok': ap.conf = true; render(); return true;
-    case 'ap-nao': ap.conf = false; render(); return true;
-    case 'ap-sim': { const ids = apLista().map(t => t.id); for (const id of ids) delete tratosReg[id];
-      if (!gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return true; }
-      campoApagar(ids); ap = null; render(); toast(`${ids.length} ${ids.length === 1 ? 'trato apagado' : 'tratos apagados'} ✓`); return true; }
+    case 'zr-abrir': zr = { conf: false, busy: false }; render(); setTimeout(() => $('#zr')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); return true;
+    case 'zr-fechar': zr = null; render(); return true;
+    case 'zr-ok': if (zrPronto()) { zr.conf = true; render(); $('#zr')?.scrollIntoView({ block: 'start' }); } return true;
+    case 'zr-nao': zr.conf = false; render(); return true;
+    case 'zr-sim': zrZerar(); return true;
     case 'tl-abrir': tlAberto = true; tlAbrir(sb.dia); render(); setTimeout(() => $('#tl input')?.focus(), 60); return true;
     case 'tl-fechar': tlAberto = false; tl = null; render(); return true;
     case 'tl-outro': tl.outro = !tl.outro; if (tl.outro) tl.quem = ''; render(); if (tl.outro) setTimeout(() => $('#tl-outro')?.focus(), 60); return true;
@@ -842,9 +840,13 @@ const REGRA_CAMPO = `    // Tratadores (app Trato GTF): login proprio de cada um
       allow delete: if admin();
     }`;
 function chegouDoCampo(docs) { // envio automático dos celulares dos tratadores
-  const vistos = ler(K_CAMPO, {}), porT = {};
+  const mk = docs && docs.corte && docs.corte.corte; // o administrador começou do zero em outro celular
+  if (mk && mk > ler(K_CORTE, '')) { gravar(K_CORTE, mk); if (aplicarCorte()) renderSeguro(); }
+  const vistos = ler(K_CAMPO, {}), porT = {}, c = ler(K_CORTE, ''), velhos = [];
   for (const [id, x] of Object.entries(docs || {})) {
     if (!x || !x.d || vistos[id] === x.marca) continue;
+    if (c && criadoCampo(x) < c) { vistos[id] = x.marca; velhos.push(id); continue; } // de antes do "Começar do zero": não entra
+
     const t = x.tratador || 'tratador', g = (porT[t] = porT[t] || { tratador: t, dias: {}, tratos: {}, ids: [] });
     if (x.tipo === 'trato' && x.d.id) g.tratos[x.d.id] = x.uid ? { ...x.d, uid: x.uid } : x.d; else if (x.tipo === 'sobra' && x.dia) g.dias[x.dia] = x.d; else if (x.tipo === 'baixa' && x.d.id) (g.baixas = g.baixas || {})[x.d.id] = x.d;
     g.ids.push([id, x.marca]);
@@ -856,7 +858,7 @@ function chegouDoCampo(docs) { // envio automático dos celulares dos tratadores
     for (const [id, m] of g.ids) vistos[id] = m;
     if (r.nd || r.nt || r.nb) msgs.push(`${g.tratador}: ${[r.nt ? (r.nt === 1 ? '1 trato' : r.nt + ' tratos') : '', r.nd ? (r.nd === 1 ? 'sobras de 1 dia' : `sobras de ${r.nd} dias`) : '', r.nb ? (r.nb === 1 ? '1 saída do estoque' : r.nb + ' saídas do estoque') : ''].filter(Boolean).join(' e ')}`);
   }
-  gravar(K_CAMPO, vistos);
+  gravar(K_CAMPO, vistos); campoApagarDocs(velhos);
   if (msgs.length) { renderSeguro(); toast(`Chegou pela internet · ${msgs.join(' · ')} ✓`); }
 }
 function sbImportar() {
@@ -939,7 +941,8 @@ function telaRelatorio() {
   <section class="card">${tit('planilha', 'Mandar o relatório')}
     <p class="dica" style="margin:0 0 10px">PDF com o resumo por lote, o gráfico de cada dia, os pontos de atenção, quem anotou${APP.id === 'trato' ? ' e as baixas do estoque' : ''}. Bom para mandar ao Paulo.</p>
     <div class="row">${navigator.canShare ? `<button class="btn pri" data-act="rel-share" ${temDados || BX.itens.length ? '' : 'disabled'}>Enviar PDF</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="rel-baixar" ${temDados || BX.itens.length ? '' : 'disabled'}>Baixar PDF</button></div>
-  </section>`;
+  </section>
+  ${APP.id === 'trato' && nuvem.email === ADMIN ? zrHtml() : ''}`;
 }
 // ---------- custo da alimentação (só no app dos líderes) ----------
 // Preço de cada ingrediente (R$/kg) da "dieta aberta" do Paulo × o que os lotes comeram (tratos confirmados; sem trato confirmado, vacas × dieta)
@@ -1035,24 +1038,47 @@ function telaVacasDia(de, ate) {
   if (!linhas.some(r => r.algum)) return '';
   return `<section class="card">${tit('cocho', 'Vacas tratadas por dia')}
     <p class="dica" style="margin:0 0 10px">O que os tratadores salvaram em cada trato. Os tratadores veem este mesmo quadro no celular.</p>
-    ${tabelaVacasHtml(linhas, { aberto: hvAberto, hoje: hoje() })}
-    ${nuvem.email === ADMIN || nuvem.estado === 'desligado' ? apHtml() : ''}</section>`;
+    ${tabelaVacasHtml(linhas, { aberto: hvAberto, hoje: hoje() })}</section>`;
 }
-// ---------- apagar tratos (só o administrador): para tirar os tratos de teste e começar do zero ----------
-let ap = null; // { de, ate, conf }
-function apLista() { return Object.values(tratosReg).filter(t => t.dia >= ap.de && t.dia <= ap.ate).sort((a, b) => (a.dia + a.em < b.dia + b.em ? -1 : 1)); }
-function apHtml() {
-  if (!ap) return `<button class="btn lin full" style="margin-top:12px" data-act="ap-abrir">Apagar tratos de teste…</button>`;
-  const L = apLista(), dias = [...new Set(L.map(t => t.dia))], quem = {};
-  for (const t of L) quem[t.tratador || '—'] = (quem[t.tratador || '—'] || 0) + 1;
-  const linhas = dias.map(d => `<li><span>${dmR(d)}</span><span>${L.filter(t => t.dia === d).map(t => `${esc(nomeLote({ aba: t.aba }).replace(/^Lote \d+ /, ''))}${t.n > 1 ? ' ' + esc((t.turno || '').toLowerCase()) : ''} <b>${t.vacas}</b>${t.cancelado ? ' (cancelado)' : ''}`).join(' · ')}</span></li>`).join('');
-  return `<div class="ap" id="ap"><p class="mut" style="font-weight:800;margin:16px 0 6px">Apagar tratos</p>
-    <div class="grid2"><div class="f"><label for="ap-de">De</label><input type="date" class="txt data" id="ap-de" value="${ap.de}" max="${hoje()}"></div><div class="f"><label for="ap-ate">Até</label><input type="date" class="txt data" id="ap-ate" value="${ap.ate}" max="${hoje()}"></div></div>
-    ${L.length ? `<p class="dica"><b>${L.length} ${L.length === 1 ? 'trato' : 'tratos'}</b> em ${dias.length} ${dias.length === 1 ? 'dia' : 'dias'} · ${Object.entries(quem).map(([q, n2]) => `${esc(q)}: ${n2}`).join(' · ')}</p><ul class="est-movs rel-bx">${linhas}</ul>` : '<p class="dica">Nenhum trato nesse período.</p>'}
-    ${ap.conf && L.length ? `<div class="conf" style="padding:12px;border-radius:14px;margin-top:10px"><p style="margin:0 0 8px"><b>Apagar para sempre ${L.length} ${L.length === 1 ? 'trato' : 'tratos'}?</b></p>
-      <p class="dica" style="margin:0 0 10px">Saem deste app, do app da Ana e do Fahdo, do banco da fazenda e do histórico dos celulares dos tratadores. O estoque e os custos refazem a conta. <b>Não dá para desfazer.</b>${nuvem.estado !== 'ok' ? ' <b style="color:var(--danger)">Você não está ligado ao banco: só apaga deste celular.</b>' : ''}</p>
-      <div class="row"><button class="btn perigo" data-act="ap-sim">Sim, apagar</button><button class="btn lin" data-act="ap-nao">Cancelar</button></div></div>`
-    : `<div class="row" style="margin-top:10px"><button class="btn perigo" data-act="ap-ok" ${L.length ? '' : 'disabled'}>Apagar ${L.length || ''} ${L.length === 1 ? 'trato' : 'tratos'}</button><button class="btn lin" data-act="ap-fechar">Fechar</button></div>`}</div>`;
+// ---------- começar do zero (só o administrador) ----------
+// Apaga tudo o que foi lançado até agora (tratos, sobras, saídas e o estoque: contagens e entradas), no banco e em todos os celulares.
+// Fica gravado o "corte" (data e hora): o que foi criado antes dele não volta, nem de celular que estava sem internet.
+// Ficam: produção de leite, tratadores, dieta, preços e a lista de produtos do estoque.
+let zr = null; // { conf, busy }
+function zrConta() {
+  const movs = est.movs || [];
+  return { tratos: Object.keys(tratosReg).length, sobras: Object.keys(sobras).length, saidas: movs.filter(m => m.tipo === 'baixa').length, estoque: movs.filter(m => m.tipo !== 'baixa').length };
+}
+const zrPronto = () => nuvem.email === ADMIN && nuvem.estado === 'ok' && nuvem.campo === 'ok';
+function zrHtml() {
+  const c = ler(K_CORTE, ''), quando = c ? new Date(c) : null;
+  const feito = quando ? `<p class="dica" style="margin:0 0 10px">Zerado em <b>${quando.getDate()}/${pad(quando.getMonth() + 1)} às ${pad(quando.getHours())}:${pad(quando.getMinutes())}</b>. O que foi lançado antes disso não conta mais e não volta de nenhum celular.</p>` : '';
+  if (!zr) return `<section class="card" id="zr">${tit('ocorr', 'Começar do zero')}${feito}
+    <p class="dica" style="margin:0 0 10px">Apaga os testes: tratos, sobras, saídas de feno e pré-secado, contagens e entradas do estoque. Só o administrador vê isto.</p>
+    <button class="btn lin full" data-act="zr-abrir">Começar do zero…</button></section>`;
+  const k = zrConta(), tot = k.tratos + k.sobras + k.saidas + k.estoque, pr = zrPronto();
+  const li = (t, v) => `<li><span>${t}</span><b>${v}</b></li>`;
+  return `<section class="card" id="zr">${tit('ocorr', 'Começar do zero')}${feito}
+    <p class="dica" style="margin:0 0 8px">Vai apagar <b>tudo o que foi lançado até agora</b>:</p>
+    <ul class="conf-l">${li('Tratos', k.tratos)}${li('Sobras', k.sobras === 1 ? '1 dia' : k.sobras + ' dias')}${li('Saídas de feno e pré-secado', k.saidas)}${li('Contagens e entradas do estoque', k.estoque)}</ul>
+    <p class="dica">Sai deste app, do app da Ana e do Fahdo, do banco da fazenda e dos celulares dos tratadores. <b>Ficam:</b> produção de leite, tratadores, dieta, preços e a lista de produtos do estoque.<br>Depois, faça uma <b>contagem nova</b> de cada produto no Estoque.</p>
+    ${!pr ? `<p class="dica" style="color:var(--danger)"><b>Precisa estar com internet e ligado ao banco da fazenda.</b> Espere a bolinha verde em Conta e tente de novo.</p>` : ''}
+    ${zr.conf ? `<div class="conf" style="padding:12px;border-radius:14px;margin-top:10px"><p style="margin:0 0 8px"><b>Apagar tudo isso para sempre?</b></p>
+      <p class="dica" style="margin:0 0 10px">Não dá para desfazer.</p>
+      <div class="row"><button class="btn perigo" data-act="zr-sim" ${zr.busy ? 'disabled' : ''}>${zr.busy ? 'Apagando…' : 'Sim, apagar tudo'}</button><button class="btn lin" data-act="zr-nao" ${zr.busy ? 'disabled' : ''}>Cancelar</button></div></div>`
+    : `<div class="row" style="margin-top:10px"><button class="btn perigo" data-act="zr-ok" ${pr ? '' : 'disabled'}>Apagar ${tot ? tot + ' ' : ''}registros</button><button class="btn lin" data-act="zr-fechar">Fechar</button></div>`}</section>`;
+}
+async function zrZerar() {
+  if (!zr || zr.busy || !zrPronto()) return;
+  zr.busy = true; render();
+  const corte = new Date().toISOString();
+  if (!gravar(K_CORTE, corte)) { zr.busy = false; render(); toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+  sobRasc = {}; gravar(K_SOBR, sobRasc); tl = null; tlAberto = false;
+  aplicarCorte();
+  const r = await campoZerar(corte, criadoCampo);
+  zr = null; render(); scrollTo(0, 0);
+  toast(r.ok ? 'Pronto: começou do zero ✓' : r.erro === 'prazo' ? 'Apagado aqui. O banco ainda não respondeu: deixe o app aberto com internet.' : 'Apagado aqui, mas não consegui apagar dos celulares dos tratadores. Tente de novo.');
+  if (!r.ok && r.erro !== 'prazo') zr = { conf: false, busy: false };
 }
 async function relPdf(compartilhar, botao) {
   const [de, ate] = relPeriodo(), R = calcRel(sobras, LOTES_SOB, de, ate, faixa(), { tratos: tratosReg, tab: tabelaTrato(), hoje: hoje() });
@@ -1079,6 +1105,20 @@ function telaTratoAbas() {
 // ---------- estoque dos produtos da dieta (só no app do Ivonei) ----------
 const K_EST = 'prod.estoque.v1';
 let est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
+// corte do "Começar do zero": o que foi criado antes dele sai (e não volta de celular nenhum)
+const K_CORTE = 'prod.trato.corte';
+const criado = x => (x && (x.em || x.salvoEm || (x.lancado && x.lancado.em))) || '';
+const criadoCampo = x => (x && x.d && (x.d.em || x.d.salvoEm)) || (x && x.marca) || '';
+function aplicarCorte() {
+  const c = ler(K_CORTE, ''); if (!c) return false;
+  let mt = false, ms = false, me = false, mr = false;
+  for (const [id, t] of Object.entries(tratosReg)) if (criado(t) < c) { delete tratosReg[id]; mt = true; }
+  for (const [d, r] of Object.entries(sobras)) if (criado(r) < c) { delete sobras[d]; ms = true; }
+  for (const [d, r] of Object.entries(sobRasc)) if (r && r._em && r._em < c) { delete sobRasc[d]; mr = true; }
+  const movs = (est.movs || []).filter(m => criado(m) >= c); if (movs.length !== (est.movs || []).length) { est.movs = movs; me = true; }
+  if (mt) gravar(K_TRR, tratosReg); if (ms) gravar(K_SOB, sobras); if (mr) gravar(K_SOBR, sobRasc); if (me) gravar(K_EST, est);
+  return mt || ms || me || mr;
+}
 let eq = null, estAberto = null, estApagar = null;
 const UN_NOME = { kg: 'kg', t: 'toneladas', saco: 'sacos', bola: 'bolas' };
 const EM_BOLA = /pre ?secado|feno/; // pré-secado vem em bolas
@@ -1456,6 +1496,7 @@ async function contaClique(b, d) {
 let redesenhar = false;
 function recarregar() {
   dias = ler(K_DIAS, {}); sobras = ler(K_SOB, {}); tratosReg = ler(K_TRR, {}); est = ler(K_EST, null) || { produtos: {}, movs: [], aviso: 3 };
+  aplicarCorte(); // os dois apps dividem o mesmo armazenamento no celular
   if (view === 'lancar' && modo === 'salvo') form = null;
   if ((view === 'trato' || view === 'sobras') && sb.form && sb.modo === 'salvo') sb.form = null;
   renderSeguro();
@@ -1606,7 +1647,6 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   if (estChange(e)) return;
-  if ((e.target.id === 'ap-de' || e.target.id === 'ap-ate') && ap) { ap[e.target.id === 'ap-de' ? 'de' : 'ate'] = e.target.value; ap.conf = false; if (ap.de > ap.ate) [ap.de, ap.ate] = [ap.ate, ap.de]; e.target.blur(); render(); return; }
   if (e.target.id === 'rel-de' || e.target.id === 'rel-ate') { rel[e.target.id === 'rel-de' ? 'de' : 'ate'] = e.target.value; e.target.blur(); render(); return; }
   if (e.target.id === 'rel-min' || e.target.id === 'rel-max') {
     const a = n(sbNum($('#rel-min').value)), z = n(sbNum($('#rel-max').value));
@@ -1657,6 +1697,7 @@ async function exportar(compartilhar, botao) {
 
 // ---------- início ----------
 if (!TRATO && !Object.keys(dias).length && !ler(K_SEM, false) && !ler('prod.nuvem.on', false)) view = 'planilha'; // primeira vez: oferece trazer os dados do Paulo
+aplicarCorte();
 montarNav();
 render();
 if (APP.id === 'trato') nuvemCampo(chegouDoCampo);

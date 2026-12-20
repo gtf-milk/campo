@@ -28,7 +28,7 @@ export const REGRA = `    // Caderno de campo: máquinas, manutenções e tarefa
 
 // o que vai para o banco: chave do celular → documentos
 const MAPAS = { 'prod.dias.v1': 'dia_', 'prod.sobras.v1': 'sob_', 'prod.tratos.v1': 'tra_' };
-const DOCS = { 'prod.sobras.faixa': 'cfg_faixa', 'prod.tratadores': 'cfg_trat', 'prod.trato.vacas': 'cfg_vacas', 'prod.precos.v1': 'cfg_precos' };
+const DOCS = { 'prod.sobras.faixa': 'cfg_faixa', 'prod.tratadores': 'cfg_trat', 'prod.trato.vacas': 'cfg_vacas', 'prod.precos.v1': 'cfg_precos', 'prod.trato.corte': 'cfg_corte' };
 const K_EST = 'prod.estoque.v1';
 export const CHAVES = [...Object.keys(MAPAS), ...Object.keys(DOCS), K_EST];
 
@@ -72,10 +72,25 @@ const dono = id => (id.startsWith('dia_') ? 'prod.dias.v1' : id.startsWith('sob_
 export const nuvem = { estado: ler(K_ON, false) ? 'entrando' : 'desligado', email: '', erro: '', ultimo: null };
 let pararCampo = null, aoCampo = null, tentarCampo = 0; // o que os celulares dos tratadores mandam sozinhos (coleção trato_campo)
 export function nuvemCampo(cb) { aoCampo = cb; }
-// administrador apaga tratos (de teste): some também do histórico dos celulares dos tratadores
-export async function campoApagar(ids) {
-  if (!FB || !db || !auth || !auth.currentUser || nuvem.email !== ADMIN) return false;
-  try { await Promise.all(ids.map(id => FB.deleteDoc(FB.doc(db, 'trato_campo', 't_' + id)))); return true; }
+// "Começar do zero" (só o administrador): apaga do banco dos tratadores tudo o que foi criado antes do corte
+// e deixa o aviso "corte" (os celulares dos tratadores leem e limpam o que têm de antes)
+let campoDocs = {};
+const comPrazo = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('prazo'), { code: 'prazo' })), ms))]);
+export async function campoZerar(corte, criado) {
+  if (!FB || !db || !auth || !auth.currentUser || nuvem.email !== ADMIN) return { ok: false, erro: 'sem-admin' };
+  if (nuvem.campo !== 'ok') return { ok: false, erro: 'sem-banco' };
+  const ids = Object.keys(campoDocs).filter(id => id !== 'corte' && (criado(campoDocs[id]) || '') < corte);
+  try {
+    const ps = [];
+    for (let i = 0; i < ids.length; i += 400) { const b = FB.writeBatch(db); for (const id of ids.slice(i, i + 400)) b.delete(FB.doc(db, 'trato_campo', id)); ps.push(b.commit()); }
+    ps.push(FB.setDoc(FB.doc(db, 'trato_campo', 'corte'), { tipo: 'trato', corte, dia: corte.slice(0, 10), marca: corte, em: FB.serverTimestamp(), app: APP.nome, uid: auth.currentUser.uid }));
+    await comPrazo(Promise.all(ps), 30000);
+    return { ok: true, n: ids.length };
+  } catch (e) { console.warn('zerar trato_campo', e && e.code); return { ok: false, erro: (e && e.code) || 'erro', n: ids.length }; }
+}
+export async function campoApagarDocs(ids) { // o que chegou de antes do corte (celular que estava sem internet): some do banco
+  if (!ids.length || !FB || !db || !auth || !auth.currentUser || nuvem.email !== ADMIN) return false;
+  try { await Promise.all(ids.map(id => FB.deleteDoc(FB.doc(db, 'trato_campo', id)))); return true; }
   catch (e) { console.warn('apagar trato_campo', e && e.code); return false; }
 }
 // tratos lançados pelo líder (dias atrasados ou correções) também vão para a coleção dos tratadores, para aparecer no histórico dos celulares
@@ -89,7 +104,7 @@ function ouvirCampo() {
   if (pararCampo) { pararCampo(); pararCampo = null; }
   clearTimeout(tentarCampo);
   pararCampo = FB.onSnapshot(FB.collection(db, 'trato_campo'), { includeMetadataChanges: false }, snap => {
-    const docs = {}; snap.forEach(d => { docs[d.id] = d.data(); });
+    const docs = {}; snap.forEach(d => { docs[d.id] = d.data(); }); campoDocs = docs;
     if (nuvem.campo !== 'ok') { nuvem.campo = 'ok'; aoEstado(); }
     try { aoCampo(docs); } catch (e) { console.warn('campo', e); }
   }, err => {
@@ -169,7 +184,7 @@ function receber(snap) {
   snap.forEach(d => { const x = d.data(); if (x && 'd' in x) remoto[d.id] = x.d; });
   if (!juntou) {
     if (snap.metadata && snap.metadata.fromCache) { status('lendo'); return; } // espera a resposta do servidor antes de juntar
-    juntar(remoto); juntou = true; ouvirCampo();
+    const m = juntar(remoto); juntou = true; ouvirCampo(); if (m) aoMudar(); // depois de juntar: o que o app mudar já vai para o banco
   } else aplicar(remoto);
   status('ok', { ultimo: new Date().toISOString(), erro: '' });
 }
@@ -198,7 +213,7 @@ function juntar(remoto) {
   for (const [t, id, x] of ops) { if (t === 'set') sombra[id] = estavel(x); else delete sombra[id]; }
   salvarSombra();
   if (ops.length) escrever(ops);
-  if (mudou) aoMudar();
+  return mudou;
 }
 // depois de juntar: o que mudou no banco (por outro líder) vem para o celular
 function aplicar(remoto) {
