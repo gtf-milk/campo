@@ -90,7 +90,14 @@ export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = ''
     if (!p.porLote) return 0;
     return dia(d).lotes.reduce((t, x) => t + x.v * (p.porLote[x.l.aba] || 0), 0);
   }
-  return { dia, consumoDia, consumoLote, taxaDia, vacasLote, confirmados };
+  // o que saiu de verdade: média dos últimos 7 dias (antes de hoje) que têm trato salvo; precisa de pelo menos 3 dias
+  function mediaReal(p, d, n = 7) {
+    if (p.manual != null || !p.porLote) return null;
+    let s = 0, k = 0;
+    for (let i = 1; i <= n; i++) { const x = maisDias(d, -i); if (!idx[x]) continue; s += consumoDia(p, x); k++; }
+    return k >= 3 ? { kg: s / k, dias: k } : null;
+  }
+  return { dia, consumoDia, consumoLote, taxaDia, vacasLote, confirmados, mediaReal };
 }
 
 // saldo do produto no fim do dia D (hoje, normalmente), dia a dia desde a primeira contagem
@@ -122,11 +129,13 @@ export function saldo(p, movs, M, D) {
 
 // previsão: quantos dias dura com o consumo de hoje (+ extra: média do que foi para as bezerras)
 export function previsao(p, sd, M, hoje, avisoDias, extra = 0) {
-  const cd = (M.taxaDia ? M.taxaDia(p, hoje) : M.consumoDia(p, hoje)) + (extra || 0);
-  if (!sd) return { cd, estado: 'sem' };
-  if (!(cd > 0)) return { cd, estado: 'parado', dias: null };
+  const real = M.mediaReal ? M.mediaReal(p, hoje) : null; // com 3 dias ou mais de trato salvo: o gasto real da última semana
+  const cd = (real ? real.kg : M.taxaDia ? M.taxaDia(p, hoje) : M.consumoDia(p, hoje)) + (extra || 0);
+  const base = real ? { real: true, dias: real.dias } : { real: false };
+  if (!sd) return { cd, base, estado: 'sem' };
+  if (!(cd > 0)) return { cd, base, estado: 'parado', dias: null };
   const dias = Math.max(0, sd.kg) / cd;
   const acaba = maisDias(hoje, Math.floor(dias)); // último dia que ainda dá
   const estado = sd.kg <= 0 ? 'acabou' : dias <= avisoDias ? 'pedir' : dias <= avisoDias * 2 ? 'atencao' : 'ok';
-  return { cd, bz: extra || 0, dias, acaba, estado, avisar: maisDias(acaba, -avisoDias) };
+  return { cd, base, bz: extra || 0, dias, acaba, estado, avisar: maisDias(acaba, -avisoDias) };
 }

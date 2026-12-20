@@ -41,6 +41,7 @@ export async function lerPrecos(arq) {
 
 // contas do período
 export function calcCustos({ tab, M, precos, de, ate, hoje, sobras, lotesSob, movs, kgDe, leite }) {
+  tab = { ...tab, lotes: tab.lotes.filter(l => !(l.recria && !l.kgCab)) }; // novilhas e secas: só quando o Paulo passar os kg por cabeça
   const pr = (precos && precos.itens) || {}, dias = [];
   for (let d = de; d <= ate; d = maisDias(d, 1)) dias.push(d);
   const porLote = tab.lotes.map(l => ({ l, nome: nomeLote(l), rs: 0, kg: 0, vacasDia: 0, diasCom: 0, estimados: 0 }));

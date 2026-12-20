@@ -8,7 +8,7 @@ const hora = iso => { try { const d = new Date(iso); return isNaN(d) ? '' : d.to
 export const maisDias = (iso, n) => { const d = deIso(iso); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export function curto(l) {
   const s = `${l.aba || ''} ${l.dieta || ''}`;
-  return /ALTA/i.test(s) ? 'Alta' : /P[OÓ]S/i.test(s) ? 'Pós/CCS' : /PRIM/i.test(s) ? 'Prim.' : /BAIXA/i.test(s) ? 'Baixa' : /PR[EÉ]\W*PARTO/i.test(s) ? 'Pré' : String(l.aba || '').replace(/^lote\s*\d*\s*/i, '');
+  return /ALTA/i.test(s) ? 'Alta' : /P[OÓ]S/i.test(s) ? 'Pós/CCS' : /PRIM/i.test(s) ? 'Prim.' : /BAIXA/i.test(s) ? 'Baixa' : /PR[EÉ]\W*PARTO/i.test(s) ? 'Pré' : /NOVILH/i.test(s) ? 'Nov.' : String(l.aba || '').replace(/^lote\s*\d*\s*/i, '');
 }
 const NT = l => Math.max(1, Math.round(+(l && l.tratos) || 1));
 const turno = (k, N) => (N === 2 ? (k === 1 ? 'Manhã' : 'Tarde') : N === 1 ? 'Trato' : `${k}º trato`);
@@ -25,7 +25,7 @@ export function vacasPorDia(tratos, lotes, dias) {
       const ult = ativos.slice().sort((a, b) => (a.em < b.em ? -1 : 1)).pop() || null;
       return { l, N, ts, slots, ult, alterado: ativos.some(t => (t.alteracoes || []).length), canc: ts.length - ativos.length };
     });
-    return { d, L, total: L.reduce((s, x) => s + (x.ult ? +x.ult.vacas || 0 : 0), 0), algum: L.some(x => x.ts.length) };
+    return { d, L, total: L.reduce((s, x) => s + (x.ult && !x.l.recria ? +x.ult.vacas || 0 : 0), 0), algum: L.some(x => x.ts.length) };
   });
 }
 
@@ -41,13 +41,13 @@ export function tabelaVacasHtml(linhas, { aberto = '', hoje = '', act = 'hv-dia'
   const rotulo = d => { const dt = deIso(d); return d === hoje ? '<b>Hoje</b>' : d === ontem ? '<b>Ontem</b>' : `<b>${dt.getDate()}/${String(dt.getMonth() + 1).padStart(2, '0')}</b><small>${SEM[dt.getDay()]}</small>`; };
   const det = r => {
     const dt = deIso(r.d);
-    const itens = r.L.filter(x => x.ts.length).map(x => `<li><b>${esc(curto(x.l))}</b><span>${x.slots.map((t, k) => `${x.N > 1 ? turno(k + 1, x.N) + ': ' : ''}${t ? `<b>${t.vacas}</b> vacas${t.tratador ? ` · ${esc(t.tratador)}` : ''}${t.lancado ? ' · lançado depois pelo líder' : hora(t.em) ? ` · ${hora(t.em)}` : ''}${(t.alteracoes || []).length ? ` <small>(alterado, era ${t.alteracoes[0].antes})</small>` : ''}` : '<span class="hv-falta">não salvo</span>'}`).join('<br>')}${x.canc ? `<br><small>${x.canc === 1 ? '1 cancelado' : x.canc + ' cancelados'} (não fez)</small>` : ''}</span></li>`).join('');
+    const itens = r.L.filter(x => x.ts.length).map(x => `<li><b>${esc(curto(x.l))}</b><span>${x.slots.map((t, k) => `${x.N > 1 ? turno(k + 1, x.N) + ': ' : ''}${t ? `<b>${t.vacas}</b> ${x.l.recria ? 'animais' : 'vacas'}${t.tratador ? ` · ${esc(t.tratador)}` : ''}${t.lancado ? ' · lançado depois pelo líder' : hora(t.em) ? ` · ${hora(t.em)}` : ''}${(t.alteracoes || []).length ? ` <small>(alterado, era ${t.alteracoes[0].antes})</small>` : ''}` : '<span class="hv-falta">não salvo</span>'}`).join('<br>')}${x.canc ? `<br><small>${x.canc === 1 ? '1 cancelado' : x.canc + ' cancelados'} (não fez)</small>` : ''}</span></li>`).join('');
     return `<tr class="hv-det"><td colspan="${lotes.length + 2}"><p class="hv-det-t">${SEM_L[dt.getDay()]}, ${dt.getDate()}/${String(dt.getMonth() + 1).padStart(2, '0')}</p>${itens ? `<ul class="hv-ul">${itens}</ul>` : '<p class="hv-det-t" style="font-weight:600">Nenhum trato salvo nesse dia.</p>'}</td></tr>`;
   };
   return `<div class="hv-wrap"><table class="hv"><thead><tr><th>Dia</th>${lotes.map(l => `<th>${esc(curto(l))}</th>`).join('')}<th>Total</th></tr></thead><tbody>
     ${linhas.map(r => `<tr class="hv-l${r.d === aberto ? ' aberto' : ''}${r.algum ? '' : ' vazio'}" data-act="${act}" data-hvd="${r.d}"><td>${rotulo(r.d)}</td>${r.L.map(x => `<td>${cel(x, r.d)}</td>`).join('')}<td class="hv-tot">${r.algum ? r.total : '–'}</td></tr>${r.d === aberto ? det(r) : ''}`).join('')}
   </tbody></table></div>
-  <p class="hv-leg">${lotes.some(l => NT(l) > 1) ? `${lotes.filter(l => NT(l) > 1).map(curto).join(' e ')}: manhã/tarde. ` : ''}Toque no dia para ver quem tratou e a hora. <span class="hv-falta">?</span> = trato não salvo · <span class="hv-ainda">…</span> = ainda vai ser feito hoje · <sup>*</sup> = alterado depois de salvar. Total: vacas do último trato de cada lote.</p>`;
+  <p class="hv-leg">${lotes.some(l => NT(l) > 1) ? `${lotes.filter(l => NT(l) > 1).map(curto).join(' e ')}: manhã/tarde. ` : ''}Toque no dia para ver quem tratou e a hora. <span class="hv-falta">?</span> = trato não salvo · <span class="hv-ainda">…</span> = ainda vai ser feito hoje · <sup>*</sup> = alterado depois de salvar. Total: vacas do último trato de cada lote${lotes.some(l => l.recria) ? ' (sem novilhas e secas)' : ''}.</p>`;
 }
 export const HV_CSS = `.hv-wrap{overflow-x:auto;margin:0 -4px}.hv{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13.5px}
 .hv th{font-size:11.5px;font-weight:800;color:var(--ink-2);text-align:right;padding:6px 3px;border-bottom:1.5px solid var(--line);line-height:1.15;vertical-align:bottom}

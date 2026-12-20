@@ -305,6 +305,26 @@ export const TRATO_PADRAO = {
      "kg": 2.0
     }
    ]
+  },
+  {
+   "aba": "LOTE 6 NOVILHAS E V/S",
+   "dieta": "NOVILHAS E VACAS SECAS",
+   "recria": true,
+   "kgCab": null,
+   "tratos": 1,
+   "vacas": [],
+   "itens": [
+    { "nome": "Silagem de Milho", "pct": 73 },
+    { "nome": "Pre Secado", "pct": 15 },
+    { "nome": "Farelo de Soja 46%", "pct": 6.2 },
+    { "nome": "Casca de Soja", "pct": 5 },
+    { "nome": "Nucleo Lac. 380 AR", "pct": 0.7 },
+    { "nome": "Vitasorb", "pct": 0.1 }
+   ]
   }
  ]
 };
+
+// Novilhas e vacas secas: a dieta vem em % da mistura. Os kg por cabeça só existem quando o Paulo passar
+// quanto cada animal come (kgCab). Até lá kg = 0: registra o nº de animais, não desconta do estoque nem entra nos custos.
+for (const l of TRATO_PADRAO.lotes) if (l.recria) for (const i of l.itens) i.kg = l.kgCab ? Math.round((i.pct / 100) * l.kgCab * 1000) / 1000 : 0;

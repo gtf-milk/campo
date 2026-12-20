@@ -413,13 +413,19 @@ function telaTrato() {
   <div class="lotes">${tab.lotes.map((x, i) => `<button class="chip" data-lote="${i}" aria-pressed="${i === li}">${esc(nomeLote(x))}</button>`).join('')}</div>
   <section class="card">
     ${tit('trato', `${esc(l.dieta || nomeLote(l))}`)}
-    <label class="mut" for="t-vacas" style="font-weight:700">Nº de vacas no lote</label>
+    <label class="mut" for="t-vacas" style="font-weight:700">Nº de ${l.recria ? 'animais' : 'vacas'} no lote</label>
     <div class="vacas-in" style="margin-top:6px"><div class="step"><button data-tv="-1" aria-label="Menos uma vaca" ${vacas <= 1 ? 'disabled style="opacity:.35"' : ''}>−</button><output id="t-vacas" aria-live="polite">${vacas}</output><button data-tv="1" aria-label="Mais uma vaca" ${vacas >= 999 ? 'disabled style="opacity:.35"' : ''}>+</button></div></div>
-    <p class="dica" style="margin:8px 0 4px">De uma em uma no − e +. Atalhos da tabela:</p>
-    <div class="chips">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>
+    ${l.vacas.length ? `<p class="dica" style="margin:8px 0 4px">De uma em uma no − e +. Atalhos da tabela:</p>
+    <div class="chips">${l.vacas.map(v => `<button class="chip mini" data-tvset="${v}" aria-pressed="${v === vacas}">${v}</button>`).join('')}</div>` : ''}
   </section>
-  <section class="card">
-    <p class="dica" style="margin:0 0 8px"><b>${vacas} vacas</b></p>
+  ${l.recria && !l.kgCab ? `<section class="card">
+    <p class="dica" style="margin:0 0 8px"><b>${vacas} animais</b> · dieta em % da mistura (passada para a fazenda)</p>
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>% da mistura</th></tr></thead><tbody>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td class="b">${String(i.pct).replace('.', ',')}%</td></tr>`).join('')}
+    </tbody></table>
+    <p class="aviso" style="margin:10px 0 0">Falta o Paulo dizer <b>quantos kg da mistura cada animal come por dia</b>. Até lá, o trato deste lote guarda só o nº de animais: não desconta do estoque e não entra nos custos.</p>
+  </section>` : `<section class="card">
+    <p class="dica" style="margin:0 0 8px"><b>${vacas} ${l.recria ? 'animais' : 'vacas'}</b></p>
     ${nT > 1 ? `<p class="dica" style="margin:-4px 0 8px">Planilha do Paulo: <b>${nT} tratos por dia</b>${nT === 2 ? ' (manhã e tarde)' : ''}. Cada trato leva a coluna "Por trato".</p>` : ''}
     <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${nT > 1 ? 'Por trato' : 'Trato do lote'}</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
       ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td>${nT > 1 ? `<td>${fmtKg(i.kg * vacas)}</td>` : ''}</tr>`).join('')}
@@ -427,7 +433,7 @@ function telaTrato() {
     </tbody></table>
     <p class="dica">Conta igual à da planilha: kg/vaca/dia × nº de vacas.</p>
     ${APP.id === 'trato' ? (() => { const c = custoVacaDia(l); return c.rs ? `<p class="custo-l">${ic('dinheiro')}<span>Custo: <b>${R$(c.rs)}</b> por vaca/dia · <b>${R$0(c.rs * vacas)}</b> por dia no lote${c.falta.length ? ` <small>(sem preço: ${esc(c.falta.join(', '))})</small>` : ''}</span></p>` : ''; })() : ''}
-  </section>
+  </section>`}
   <p class="trava">${ic('cadeado')}<span>Os quilos por vaca da dieta são travados: só mudam quando chegar planilha nova do nutricionista. Vacas e tratos você escolhe aqui.</span></p>`;
 }
 function setVacas(v) {
@@ -1324,7 +1330,7 @@ function telaEstoque() {
     ${(() => { const x = S.find(y => y.p.id === estAberto); if (!x) return `<p class="dica" style="margin:10px 0 0">Toque num silo para ver, registrar o que chegou ou contar.</p>`; const u = unDe(x.p.id), [cls, txt] = PILL[x.pv.estado]; return `<div class="est-det" id="est-det">
       <div class="est-det-cab"><b>${esc(x.p.nome)}</b><span class="pill ${cls}">${txt}</span></div>
       <p class="dica" style="margin:4px 0 0"><b>${x.sd ? kgTxt(Math.max(0, x.sd.kg)) : 'Sem estoque cadastrado'}</b>${x.sd ? emUn(Math.max(0, x.sd.kg), u) : ''}${x.sd && x.sd.cheio ? ` · ${Math.round(x.sd.nivel * 100)}% de ${kgTxt(x.sd.cheio)} (${ddmm(x.sd.cheioEm)})` : ''}</p>
-      <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : ''}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
+      <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : x.pv.base && x.pv.base.real ? ` (média dos tratos salvos nos últimos ${x.pv.base.dias} dias)` : ' (pela dieta × nº de vacas, até ter 3 dias de tratos salvos)'}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
       ${x.sd ? `<p class="dica" style="margin:4px 0 0">Desde a contagem de ${ddmm(x.sd.desde)}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasReg + x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com o trato registrado, ${x.sd.diasEst} pela aba Trato.` : ''}</p>` : ''}
       <div class="row" style="margin-top:10px"><button class="btn pri" data-act="est-chegou" data-id="${esc(x.p.id)}">Chegou</button><button class="btn lin" data-act="est-contar" data-id="${esc(x.p.id)}">Contar</button>${x.sd ? `<button class="btn lin est-bx-b" data-act="est-baixa" data-id="${esc(x.p.id)}">Dar baixa: estragou, bezerras…</button>` : ''}</div>
       ${x.pv.avisar ? (() => { const dAv = x.pv.avisar < h ? h : x.pv.avisar; return `<a class="btn amb full" style="margin-top:10px" href="${esc(agUrl(`Pedir ${x.p.nome}`, dAv, '07:00', `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.`))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Lembrete no celular em ${ddmm(dAv)}</a>`; })() : ''}
