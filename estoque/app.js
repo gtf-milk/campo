@@ -1423,13 +1423,13 @@ function telaEstoque() {
       ${(() => { // lembrete no celular: fechado num botão; depois de criar, fica só uma linha "Lembrete marcado"
         const sug = x.pv.avisar ? (x.pv.avisar < h ? h : x.pv.avisar) : maisDias(h, 1), lb = lembretes()[x.p.id];
         if (lembAberto !== x.p.id) return lb && lb.data >= h
-          ? `<div class="lemb-ok">${ic('ocorr')}<span>Lembrete marcado <small>(neste celular)</small> para <b>${ddmm(lb.data)} às ${esc(lb.hora)}</b></span><button class="btn lin mini-b" data-act="lb-abrir" data-id="${esc(x.p.id)}">Mudar</button></div>`
+          ? `<div class="lemb-ok">${ic('ocorr')}<span>Lembrete para <b>${ddmm(lb.data)} às ${esc(lb.hora)}</b> <small>(se tocou em Adicionar ao Calendário)</small></span><button class="btn lin mini-b" data-act="lb-abrir" data-id="${esc(x.p.id)}">Mudar</button></div>`
           : `<button class="btn lin full" style="margin-top:10px" data-act="lb-abrir" data-id="${esc(x.p.id)}">${ic('ocorr')} Lembrete no celular${x.pv.avisar ? ` (sugestão: ${ddmm(sug)})` : ''}</button>`;
         if (!lembF || lembF.prod !== x.p.id) lembF = { prod: x.p.id, data: lb && lb.data >= h ? lb.data : sug, hora: (lb && lb.hora) || '07:00' };
         const dv = lembF.data && lembF.data >= h ? lembF.data : sug, hv = /^\d\d:\d\d$/.test(lembF.hora) ? lembF.hora : '07:00';
         const txt = x.pv.avisar ? `Pedir ${x.p.nome}` : `Conferir estoque: ${x.p.nome}`;
         const notas = x.pv.acaba ? `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.` : `Conferir o estoque de ${x.p.nome} no app Trato e Estoque.`;
-        return `<div class="lemb-b"><div class="lemb-t"><b>Lembrete no celular</b><button class="ic-btn mini" data-act="lb-fechar" aria-label="Fechar">×</button></div>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}<small>O lembrete é só deste celular: cada um marca o seu.</small>
+        return `<div class="lemb-b"><div class="lemb-t"><b>Lembrete no celular</b><button class="ic-btn mini" data-act="lb-fechar" aria-label="Fechar">×</button></div>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}<small>O lembrete é só deste celular: cada um marca o seu.</small>${/Android/i.test(navigator.userAgent) ? '<small>No Calendário, deixe a notificação na hora do evento e toque em <b>Salvar</b>.</small>' : '<small><b>No iPhone:</b> na página verde toque em <b>Adicionar ao Calendário do iPhone</b>; na tela do evento, toque em <b>Adicionar ao Calendário</b> lá embaixo (o ✓ azul de cima só fecha, sem salvar).</small>'}
           <div class="lemb-c"><div class="f"><label for="lb-data">Dia</label><input type="date" class="txt data" id="lb-data" value="${dv}" min="${h}"></div><div class="f"><label for="lb-hora">Hora</label><input type="time" class="txt data" id="lb-hora" value="${hv}"></div></div>
           <a class="btn amb full lemb-a" data-lbcriar="${esc(x.p.id)}" data-d="${dv}" data-h="${hv}" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
       ${movsHtml(x.p.id)}
@@ -1689,7 +1689,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('click', async e => {
   const lk = e.target.closest('a[data-lbcriar]');
-  if (lk) { const id = lk.dataset.lbcriar, L = lembretes(); L[id] = { data: lk.dataset.d, hora: lk.dataset.h, em: new Date().toISOString() }; gravar(K_LEMB, L); lembAberto = null; setTimeout(() => { render(); toast('Lembrete marcado ✓'); }, 600); return; }
+  if (lk) { const id = lk.dataset.lbcriar, L = lembretes(); L[id] = { data: lk.dataset.d, hora: lk.dataset.h, em: new Date().toISOString() }; gravar(K_LEMB, L); lembAberto = null; setTimeout(() => { render(); toast('Na tela do evento, toque em Adicionar ao Calendário (embaixo).'); }, 600); return; }
   const hv = e.target.closest('tr[data-hvd]'); if (hv) { hvAberto = hvAberto === hv.dataset.hvd ? '' : hv.dataset.hvd; render(); return; }
   const pt = e.target.closest('[data-ponto]');
   if (pt) { pontoSel = pontoSel === pt.dataset.ponto ? null : pt.dataset.ponto; render(); return; }
