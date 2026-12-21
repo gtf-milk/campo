@@ -707,6 +707,8 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'sb-imp-nao': sbImp = null; render(); return true;
     case 'rel-share': case 'rel-baixar': relPdf(d.act === 'rel-share', b); return true;
     case 'cu-share': case 'cu-baixar': cuPdf(d.act === 'cu-share', b); return true;
+    case 're-share': case 're-baixar': rePdf(d.act === 're-share', b); return true;
+    case 're-ver': reVer = !reVer; render(); return true;
     case 'cu-ver': cuVer = !cuVer; render(); return true;
     case 'cu-imp-nao': cuImp = null; render(); return true;
     case 'cu-imp-sim': { const p = { ...cuImp.novo, em: new Date().toISOString() }; delete p.padrao;
@@ -916,7 +918,7 @@ function telaRelatorio() {
     <div class="faixa-in"><span>Faixa boa de sobra</span><input class="num" id="rel-min" inputmode="decimal" value="${String(fx.min).replace('.', ',')}" aria-label="Mínimo"><span>% a</span><input class="num" id="rel-max" inputmode="decimal" value="${String(fx.max).replace('.', ',')}" aria-label="Máximo"><span>%</span></div>
     <p class="dica" style="margin-top:4px">Combine a faixa com o Paulo. Abaixo dela as vacas podem estar ficando sem comida. Acima, é comida sobrando no cocho.</p>
   </section>
-  ${APP.id === 'trato' ? telaCustos(de, ate) + telaVacasDia(de, ate) : ''}
+  ${APP.id === 'trato' ? telaCustos(de, ate) + telaRelEstoque(de, ate) + telaVacasDia(de, ate) : ''}
   ${!temDados ? `<section class="card"><p class="dica" style="margin:0">Nenhuma sobra anotada nesse período.</p></section>` : `
   <div class="rel-lotes">${R.porLote.map(l => `<section class="card rel-lote">
     <div class="rel-cab"><b>${l.nome}</b><span class="rel-pct ${corPct(l.pct, fx)}">${l.pct == null ? '—' : f1(l.pct) + '%'}</span></div>
@@ -1020,6 +1022,58 @@ async function cuLerArquivo(arq) {
     if (!novo.data) novo.data = hoje();
     cuImp = { novo }; render(); setTimeout(() => $('#cu-conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
   } catch (err) { console.error(err); toast(err && err.message === 'nao-e-dieta' ? 'Essa não é a planilha da dieta aberta do Paulo.' : 'Não consegui ler essa planilha.'); }
+}
+// ---------- relatório do estoque: cargas que chegaram (quanto pagou e quando), gasto no trato e estoque de hoje ----------
+const rsCarga = m => { const pr = m.preco; if (!pr || !(pr.valor > 0)) return null; if (pr.por === 'total') return pr.valor; return pr.rsKg != null ? pr.rsKg * m.kg : null; };
+function relEstoque(de, ate) {
+  const P = listaProdutos(), h = hoje(), M = motorEst();
+  const nomeP = id => (P.find(p => p.id === id) || {}).nome || (est.produtos[id] && est.produtos[id].nome) || id;
+  const cargas = est.movs.filter(m => m.tipo === 'entrada' && m.data >= de && m.data <= ate).sort((x, y) => (x.data + x.em < y.data + y.em ? -1 : 1))
+    .map(m => ({ data: m.data, prod: m.prod, nome: nomeP(m.prod), kg: m.kg, qtd: qtdTxt(m), preco: m.preco || null, rs: rsCarga(m), obs: m.obs || '', por: m.por || '' }));
+  const porProd = P.map(p => {
+    const cs = cargas.filter(c => c.prod === p.id), comP = cs.filter(c => c.rs != null);
+    let gasto = 0; for (let d = de; d <= ate && d <= h; d = maisDias(d, 1)) gasto += M.consumoDia(p, d);
+    const sd = saldo(p, est.movs, M, h), rs = comP.reduce((t, c) => t + c.rs, 0), kgP = comP.reduce((t, c) => t + c.kg, 0);
+    return { id: p.id, nome: p.nome, chegou: cs.reduce((t, c) => t + c.kg, 0), cargas: cs.length, rs: comP.length ? rs : null, rsKg: kgP ? rs / kgP : null, gasto, hoje: sd ? Math.max(0, sd.kg) : null };
+  }).filter(x => x.chegou || x.gasto > 0.5 || x.hoje != null);
+  const total = cargas.reduce((t, c) => t + (c.rs || 0), 0);
+  return { de, ate, cargas, porProd, total, semPreco: cargas.filter(c => c.rs == null).length };
+}
+let reVer = false;
+function telaRelEstoque(de, ate) {
+  const E = relEstoque(de, ate);
+  return `<section class="card" id="rel-est">${tit('estoque', 'Estoque e compras')}
+    <div class="kpis cu-kpis">
+      <div class="kpi dest"><small>Pago nas cargas</small><b>${R$0(E.total)}</b>${E.semPreco ? `<i>${E.semPreco} ${E.semPreco === 1 ? 'carga' : 'cargas'} sem preço</i>` : ''}</div>
+      <div class="kpi"><small>Cargas que chegaram</small><b>${E.cargas.length}</b></div>
+      <div class="kpi"><small>Quilos que chegaram</small><b>${f0(E.cargas.reduce((t, c) => t + c.kg, 0))} kg</b></div>
+    </div>
+    ${E.cargas.length ? `<p class="mut" style="font-weight:700;margin:12px 0 4px">Cargas que chegaram</p>
+    <div class="tab-x"><table class="tab"><thead><tr><th>Dia</th><th>Produto</th><th>Quanto</th><th>Preço</th><th>Pago</th></tr></thead><tbody>
+    ${(reVer ? E.cargas : E.cargas.slice(-12)).map(c => `<tr><td>${dmR(c.data)}</td><td>${esc(c.nome)}${c.obs ? `<br><small class="mut">${esc(c.obs)}</small>` : ''}</td><td>${esc(c.qtd)}</td><td style="font-size:12.5px">${c.preco ? esc(precoTxt(c.preco)) : '<span class="cu-sem">sem preço</span>'}</td><td class="b">${c.rs != null ? R$0(c.rs) : '—'}</td></tr>`).join('')}
+    <tr class="tot"><td colspan="4">Total pago</td><td class="b">${R$0(E.total)}</td></tr></tbody></table></div>
+    ${E.cargas.length > 12 ? `<button class="btn lin full" style="margin-top:8px" data-act="re-ver">${reVer ? 'Mostrar só as últimas' : `Ver todas as ${E.cargas.length} cargas`}</button>` : ''}` : '<p class="dica">Nenhuma carga registrada nesse período. Registre em Estoque → toque no silo → Chegou.</p>'}
+    ${E.porProd.length ? `<p class="mut" style="font-weight:700;margin:14px 0 4px">Por produto</p>
+    <div class="tab-x"><table class="tab"><thead><tr><th>Produto</th><th>Chegou</th><th>Pago (R$/kg)</th><th>Gasto no trato</th><th>Tem hoje</th></tr></thead><tbody>
+    ${E.porProd.map(x => `<tr><td>${esc(x.nome)}</td><td>${x.chegou ? f0(x.chegou) + ' kg' : '—'}</td><td>${x.rs != null ? `${R$0(x.rs)}<br><small class="mut">${R$(x.rsKg)}/kg</small>` : '—'}</td><td>${x.gasto > 0.5 ? f0(x.gasto) + ' kg' : '—'}</td><td class="b">${x.hoje != null ? f0(x.hoje) + ' kg' : '—'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="dica">Gasto no trato: só os tratos lançados no período. Tem hoje: pela conta do app agora.</p>` : ''}
+    <div class="row" style="margin-top:12px">${navigator.canShare ? `<button class="btn pri" data-act="re-share">PDF do estoque</button>` : ''}<button class="btn ${navigator.canShare ? 'lin' : 'pri'}" data-act="re-baixar">${navigator.canShare ? 'Baixar PDF' : 'PDF do estoque'}</button></div>
+  </section>`;
+}
+async function rePdf(compartilhar, botao) {
+  const [de, ate] = relPeriodo(), E = relEstoque(de, ate);
+  botao.disabled = true; const txt = botao.textContent; botao.textContent = 'Gerando…';
+  try {
+    const { pdfEstoque } = await import('./custos.js');
+    const blob = await pdfEstoque(E, APP.nome, precoTxt), nome = `Estoque e compras GTF ${dmR(de).replace('/', '-')} a ${dmR(ate).replace('/', '-')}.pdf`, arq = new File([blob], nome, { type: 'application/pdf' });
+    if (compartilhar && navigator.canShare && navigator.canShare({ files: [arq] })) {
+      try { await navigator.share({ files: [arq], title: 'Estoque e compras GTF' }); } catch (err) { if (err && err.name !== 'AbortError') throw err; }
+    } else {
+      const el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = nome; document.body.appendChild(el); el.click();
+      setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 4000);
+    }
+  } catch (err) { console.error(err); toast('Não consegui gerar o PDF.'); }
+  botao.disabled = false; botao.textContent = txt;
 }
 async function cuPdf(compartilhar, botao) {
   const [de, ate] = relPeriodo(), C = custosPeriodo(de, ate);
@@ -1125,7 +1179,7 @@ function aplicarCorte() {
   if (mt) gravar(K_TRR, tratosReg); if (ms) gravar(K_SOB, sobras); if (mr) gravar(K_SOBR, sobRasc); if (me) gravar(K_EST, est);
   return mt || ms || me || mr;
 }
-let eq = null, estAberto = null, estApagar = null, lembF = null;
+let eq = null, estAberto = null, estApagar = null, lembF = null, lembAberto = null;
 const UN_NOME = { kg: 'kg', t: 'toneladas', saco: 'sacos', bola: 'bolas' };
 const EM_BOLA = /pre ?secado|feno/; // pré-secado vem em bolas
 const gravarEst = () => gravar(K_EST, est);
@@ -1259,7 +1313,7 @@ function eqErro(f) {
 }
 function eqHtml() {
   const f = eq, P = listaProdutos(), nomeP = id => (P.find(p => p.id === id) || {}).nome || '';
-  const tit2 = f.tipo === 'chegou' ? `Chegou ${esc(nomeP(f.prod))}` : f.tipo === 'baixa' ? `Baixa de ${esc(nomeP(f.prod))}` : f.tipo === 'contar' ? `Contar ${esc(nomeP(f.prod))}` : f.tipo === 'todos' ? 'Contar o estoque de todos' : 'Outro produto (fora da dieta)';
+  const tit2 = f.editId ? `Alterar ${f.tipo === 'chegou' ? 'chegada' : f.tipo === 'baixa' ? 'baixa' : 'contagem'} de ${esc(nomeP(f.prod))}` : f.tipo === 'chegou' ? `Chegou ${esc(nomeP(f.prod))}` : f.tipo === 'baixa' ? `Baixa de ${esc(nomeP(f.prod))}` : f.tipo === 'contar' ? `Contar ${esc(nomeP(f.prod))}` : f.tipo === 'todos' ? 'Contar o estoque de todos' : 'Outro produto (fora da dieta)';
   if (f.conf) {
     const d = eqData(f);
     let corpo = '';
@@ -1357,19 +1411,23 @@ function telaEstoque() {
       <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : x.pv.base && x.pv.base.real ? ` (média dos tratos salvos nos últimos ${x.pv.base.dias} dias)` : ' (pelo último trato lançado de cada lote, até ter 3 dias de tratos)'}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
       ${x.sd ? `<p class="dica" style="margin:4px 0 0">${x.sd.semCont ? `Desde a primeira chegada (${ddmm(x.sd.desde)}), sem contagem` : `Desde a contagem de ${ddmm(x.sd.desde)}`}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com trato lançado; ${x.sd.diasEst} ${x.sd.diasEst === 1 ? 'dia' : 'dias'} sem trato lançado (não descontou).` : ''}</p>` : ''}
       <div class="row" style="margin-top:10px"><button class="btn pri" data-act="est-chegou" data-id="${esc(x.p.id)}">Chegou</button><button class="btn lin" data-act="est-contar" data-id="${esc(x.p.id)}">Contar</button>${x.sd ? `<button class="btn lin est-bx-b" data-act="est-baixa" data-id="${esc(x.p.id)}">Dar baixa: estragou, bezerras…</button>` : ''}</div>
-      ${(() => { // lembrete no celular: o app sugere o dia (avisar antes de acabar), mas você escolhe o dia e a hora
-        const sug = x.pv.avisar ? (x.pv.avisar < h ? h : x.pv.avisar) : maisDias(h, 1);
-        if (!lembF || lembF.prod !== x.p.id) lembF = { prod: x.p.id, data: sug, hora: '07:00' };
+      ${(() => { // lembrete no celular: fechado num botão; depois de criar, fica só uma linha "Lembrete marcado"
+        const sug = x.pv.avisar ? (x.pv.avisar < h ? h : x.pv.avisar) : maisDias(h, 1), lb = (est.produtos[x.p.id] || {}).lembrete;
+        if (lembAberto !== x.p.id) return lb && lb.data >= h
+          ? `<div class="lemb-ok">${ic('ocorr')}<span>Lembrete marcado para <b>${ddmm(lb.data)} às ${esc(lb.hora)}</b></span><button class="btn lin mini-b" data-act="lb-abrir" data-id="${esc(x.p.id)}">Mudar</button></div>`
+          : `<button class="btn lin full" style="margin-top:10px" data-act="lb-abrir" data-id="${esc(x.p.id)}">${ic('ocorr')} Lembrete no celular${x.pv.avisar ? ` (sugestão: ${ddmm(sug)})` : ''}</button>`;
+        if (!lembF || lembF.prod !== x.p.id) lembF = { prod: x.p.id, data: lb && lb.data >= h ? lb.data : sug, hora: (lb && lb.hora) || '07:00' };
         const dv = lembF.data && lembF.data >= h ? lembF.data : sug, hv = /^\d\d:\d\d$/.test(lembF.hora) ? lembF.hora : '07:00';
         const txt = x.pv.avisar ? `Pedir ${x.p.nome}` : `Conferir estoque: ${x.p.nome}`;
         const notas = x.pv.acaba ? `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.` : `Conferir o estoque de ${x.p.nome} no app Trato e Estoque.`;
-        return `<div class="lemb-b"><b>Lembrete no celular</b>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}
+        return `<div class="lemb-b"><div class="lemb-t"><b>Lembrete no celular</b><button class="ic-btn mini" data-act="lb-fechar" aria-label="Fechar">×</button></div>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}
           <div class="lemb-c"><div class="f"><label for="lb-data">Dia</label><input type="date" class="txt data" id="lb-data" value="${dv}" min="${h}"></div><div class="f"><label for="lb-hora">Hora</label><input type="time" class="txt data" id="lb-hora" value="${hv}"></div></div>
-          <a class="btn amb full" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
+          <a class="btn amb full lemb-a" data-lbcriar="${esc(x.p.id)}" data-d="${dv}" data-h="${hv}" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
       ${movsHtml(x.p.id)}
       ${x.p.extra ? `<p style="margin:10px 0 0"><button class="btn perigo" data-act="est-tirar" data-id="${esc(x.p.id)}">Tirar este produto</button></p>` : ''}
     </div>`; })()}
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="est-todos">Contar todos</button><button class="btn lin" data-act="est-novo">Outro produto</button></div>
+    <button class="btn lin full" style="margin-top:8px" data-act="est-rel">Relatório do estoque e das compras</button>
   </section>
   <section class="card">${tit('rebanho', 'Trato lançado hoje')}
     <table class="tab"><thead><tr><th>Lote da dieta</th><th>Vacas (soma dos tratos)</th><th>Tratadores</th></tr></thead><tbody>
@@ -1382,10 +1440,22 @@ function telaEstoque() {
     <p class="dica">O aviso aparece aqui e na tela de lançamento. Para tocar no celular, abra o produto (toque no silo): em "Lembrete no celular" você escolhe o dia e a hora.</p>
   </section>`;
 }
+let movsTodos = null; // produto com a lista de registros aberta inteira
 function movsHtml(id) {
-  const ms = est.movs.filter(m => m.prod === id).sort((a, b) => (b.data + b.em > a.data + a.em ? 1 : -1)).slice(0, 6);
-  if (!ms.length) return '';
-  return `<ul class="est-movs">${ms.map(m => `<li><span>${ddmm(m.data)}</span><span>${m.tipo === 'entrada' ? `Chegou <b>+${kgTxt(m.kg)}</b>${m.preco ? ` · ${esc(precoTxt(m.preco))}` : ''}` : m.tipo === 'baixa' ? `<span class="bx ${m.motivo === 'estragou' ? 'estr' : m.motivo === 'bezerras' ? 'bez' : ''}">${esc(motivoTxt(m))}</span> <b>−${esc(qtdTxt(m))}</b>${m.deTratador && m.por ? ` · ${esc(m.por)}` : ''}` : `Contagem <b>${kgTxt(m.kg)}</b>`}${m.obs ? ` · ${esc(m.obs)}` : ''}</span>${estApagar === m.id ? `<span class="est-apg"><button class="btn lin" data-act="est-apg-nao">Não</button><button class="btn perigo" data-act="est-apg-sim" data-id="${m.id}">Apagar</button></span>` : `<button class="ic-btn mini" data-act="est-apg" data-id="${m.id}" aria-label="Apagar este registro">×</button>`}</li>`).join('')}</ul>`;
+  const todos = est.movs.filter(m => m.prod === id).sort((a, b) => (b.data + b.em > a.data + a.em ? 1 : -1));
+  if (!todos.length) return '';
+  const ms = movsTodos === id ? todos : todos.slice(0, 6);
+  return `<p class="mut" style="font-weight:700;margin:14px 0 0">Cargas, contagens e baixas <small style="font-weight:600">(toque em Alterar para corrigir)</small></p>
+  <ul class="est-movs">${ms.map(m => `<li><span>${ddmm(m.data)}</span><span>${m.tipo === 'entrada' ? `Chegou <b>+${kgTxt(m.kg)}</b>${m.preco ? ` · ${esc(precoTxt(m.preco))}` : ''}` : m.tipo === 'baixa' ? `<span class="bx ${m.motivo === 'estragou' ? 'estr' : m.motivo === 'bezerras' ? 'bez' : ''}">${esc(motivoTxt(m))}</span> <b>−${esc(qtdTxt(m))}</b>${m.deTratador && m.por ? ` · ${esc(m.por)}` : ''}` : `Contagem <b>${kgTxt(m.kg)}</b>`}${m.obs ? ` · ${esc(m.obs)}` : ''}${m.alteradoEm ? ' <small class="mut">(alterado)</small>' : ''}</span>${estApagar === m.id ? `<span class="est-apg"><button class="btn lin" data-act="est-apg-nao">Não</button><button class="btn perigo" data-act="est-apg-sim" data-id="${m.id}">Apagar</button></span>` : `<span class="est-acs">${m.deTratador ? '' : `<button class="btn lin mini-b" data-act="est-alt" data-id="${m.id}">Alterar</button>`}<button class="ic-btn mini" data-act="est-apg" data-id="${m.id}" aria-label="Apagar este registro">×</button></span>`}</li>`).join('')}</ul>
+  ${todos.length > 6 ? `<button class="btn lin full" style="margin-top:8px" data-act="est-mtodos" data-id="${esc(id)}">${movsTodos === id ? 'Mostrar só os últimos' : `Ver todos (${todos.length})`}</button>` : ''}`;
+}
+function abrirAlterar(mid) {
+  const m = est.movs.find(x => x.id === mid); if (!m || m.deTratador) return;
+  const tipo = m.tipo === 'entrada' ? 'chegou' : m.tipo === 'baixa' ? 'baixa' : 'contar', h = hoje();
+  const fmt = v => (v == null ? '' : String(+v).replace('.', ','));
+  eq = { tipo, prod: m.prod, q: fmt(m.qtd ?? m.kg), un: { ...(m.un || { t: 'kg' }) }, dataOp: m.data === h ? 'hoje' : m.data === maisDias(h, -1) ? 'ontem' : 'outro', data: m.data, obs: m.obs || '', nome: '', temCons: true, manual: '',
+    motivo: m.motivo || '', motivoTxt: m.motivoTxt || '', pv: m.preco ? fmt(m.preco.valor) : '', ppor: m.preco ? m.preco.por : 'kg', ptxt: (m.preco && m.preco.texto) || '', editId: m.id, conf: false };
+  estAberto = m.prod; render(); setTimeout(() => { $('#conf')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); $('#eq-q')?.focus(); }, 40);
 }
 function abrirEq(tipo, id) {
   if (tipo === 'todos') {
@@ -1415,7 +1485,13 @@ function salvarEq() {
     if (f.tipo === 'baixa') { mv.motivo = f.motivo; if (f.motivo === 'outro') mv.motivoTxt = f.motivoTxt.trim(); }
     if (f.tipo === 'chegou') { const pr = precoDe(f); if (pr) mv.preco = pr; }
     if (nuvem.email) mv.por = nuvem.email;
-    est.movs.push(JSON.parse(JSON.stringify(mv)));
+    const ix = f.editId ? est.movs.findIndex(m => m.id === f.editId) : -1;
+    if (ix >= 0) {
+      const v = est.movs[ix], antes = { data: v.data, qtd: v.qtd, un: v.un, kg: v.kg, ...(v.preco ? { preco: v.preco } : {}), ...(v.obs ? { obs: v.obs } : {}) };
+      mv.id = v.id; mv.em = v.em; mv.alteradoEm = em; mv.alteracoes = [...(v.alteracoes || []), { em, por: nuvem.email || undefined, antes }].slice(-10);
+      if (v.por && !mv.por) mv.por = v.por;
+      est.movs[ix] = JSON.parse(JSON.stringify(mv));
+    } else est.movs.push(JSON.parse(JSON.stringify(mv)));
     estAberto = id;
   }
   if (!gravarEst()) { toast('NÃO SALVOU: o celular está sem espaço.'); return false; }
@@ -1425,7 +1501,7 @@ function salvarEq() {
 function estClique(b, d) {
   if (d.vIr) { view = d.vIr; render(); scrollTo(0, 0); return true; }
   if (view !== 'estoque') return false;
-  if (d.estab != null) { estAberto = estAberto === d.estab ? null : d.estab; estApagar = null; render(); if (estAberto) setTimeout(() => $('#est-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); return true; }
+  if (d.estab != null) { estAberto = estAberto === d.estab ? null : d.estab; estApagar = null; lembAberto = null; render(); if (estAberto) setTimeout(() => $('#est-det')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); return true; }
   if (d.eun) { eq.un = { ...eq.un, t: d.eun }; render(); if (porUnidade({ t: d.eun })) setTimeout(() => $(d.eun === 'outro' ? '#eq-unnome' : '#eq-unkg')?.focus(), 40); return true; }
   if (d.edata) { eq.dataOp = d.edata; render(); if (d.edata === 'outro') setTimeout(() => $('#eq-data')?.focus(), 40); return true; }
   if (d.ecns != null) { eq.temCons = d.ecns === '1'; render(); return true; }
@@ -1444,7 +1520,12 @@ function estClique(b, d) {
     case 'eq-cancelar': eq = null; render(); return true;
     case 'eq-seguir': { const e = eqErro(eq); if (e) { toast(e); return true; } eq.conf = true; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return true; }
     case 'eq-voltar': eq.conf = false; render(); return true;
-    case 'eq-ok': { const t = eq.tipo; if (salvarEq()) { eq = null; render(); scrollTo(0, 0); toast(t === 'chegou' ? 'Entrada salva ✓' : t === 'baixa' ? 'Baixa salva ✓' : t === 'novo' ? 'Produto cadastrado ✓' : 'Estoque salvo ✓'); } return true; }
+    case 'eq-ok': { const t = eq.tipo, ed = !!eq.editId; if (salvarEq()) { eq = null; render(); scrollTo(0, 0); toast(ed ? 'Alteração salva ✓' : t === 'chegou' ? 'Entrada salva ✓' : t === 'baixa' ? 'Baixa salva ✓' : t === 'novo' ? 'Produto cadastrado ✓' : 'Estoque salvo ✓'); } return true; }
+    case 'est-alt': abrirAlterar(d.id); return true;
+    case 'lb-abrir': lembAberto = d.id; lembF = null; render(); setTimeout(() => $('.lemb-b')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 40); return true;
+    case 'lb-fechar': lembAberto = null; render(); return true;
+    case 'est-rel': view = 'relatorio'; render(); setTimeout(() => $('#rel-est')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); return true;
+    case 'est-mtodos': movsTodos = movsTodos === d.id ? null : d.id; render(); return true;
     case 'est-apg': estApagar = d.id; render(); return true;
     case 'est-apg-nao': estApagar = null; render(); return true;
     case 'est-apg-sim': est.movs = est.movs.filter(m => m.id !== d.id); estApagar = null; gravarEst(); render(); toast('Registro apagado.'); return true;
@@ -1597,6 +1678,8 @@ document.addEventListener('input', e => {
   atualizarContas(); guardarRascunho();
 });
 document.addEventListener('click', async e => {
+  const lk = e.target.closest('a[data-lbcriar]');
+  if (lk) { const id = lk.dataset.lbcriar; est.produtos[id] = { ...(est.produtos[id] || {}), lembrete: { data: lk.dataset.d, hora: lk.dataset.h, em: new Date().toISOString() } }; gravarEst(); lembAberto = null; setTimeout(() => { render(); toast('Lembrete marcado ✓'); }, 600); return; }
   const hv = e.target.closest('tr[data-hvd]'); if (hv) { hvAberto = hvAberto === hv.dataset.hvd ? '' : hv.dataset.hvd; render(); return; }
   const pt = e.target.closest('[data-ponto]');
   if (pt) { pontoSel = pontoSel === pt.dataset.ponto ? null : pt.dataset.ponto; render(); return; }

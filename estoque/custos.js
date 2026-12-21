@@ -150,3 +150,42 @@ export async function pdfCustos(C, app) {
   notas.forEach(t => { const ls = doc.splitTextToSize(t, W - 2 * M); cabe(ls.length * 4); if (/Sem preço/.test(t)) doc.setTextColor(...VERM); doc.text(ls, M, y); doc.setTextColor(...CINZA); y += ls.length * 4 + 1; });
   return doc.output('blob');
 }
+
+// PDF do estoque e das compras: cargas que chegaram (dia, produto, quanto, preço, pago), por produto e estoque de hoje
+export async function pdfEstoque(E, app, precoTxt) {
+  const lib = await carregar('vendor/jspdf.umd.min.js', 'jspdf');
+  const doc = new lib.jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, M = 14, MARROM = [75, 46, 26], FENO = [227, 174, 60], TINTA = [22, 37, 42], CINZA = [90, 107, 112], LINHA = [215, 222, 222];
+  const dm = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  const kg = v => Math.round(v).toLocaleString('pt-BR') + ' kg';
+  const R = v => (v == null || !isFinite(v) ? '-' : 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const sem = s => String(s || '').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '');
+  let y = 0; const cabe = h => { if (y + h > 285) { doc.addPage(); y = M; } };
+  doc.setFillColor(...MARROM); doc.rect(0, 0, W, 30, 'F'); doc.setFillColor(...FENO); doc.rect(0, 30, W, 1.6, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Estoque e compras', M, 14);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.text(`GTF Milk  ·  ${dm(E.de)} a ${dm(E.ate)}/${E.ate.slice(0, 4)}`, M, 22);
+  doc.setFontSize(8.5); doc.text(`Gerado em ${new Date().toLocaleDateString('pt-BR')} pelo app ${app || 'Trato e Estoque'}`, W - M, 22, { align: 'right' });
+  y = 42;
+  const caixa = (x, t, v) => { doc.setDrawColor(...LINHA); doc.roundedRect(x, y - 6, 58, 17, 2, 2); doc.setTextColor(...CINZA); doc.setFontSize(8.5); doc.text(t, x + 3, y - 1); doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(v, x + 3, y + 7); doc.setFont('helvetica', 'normal'); };
+  caixa(M, 'Pago nas cargas', R(E.total)); caixa(M + 62, 'Cargas que chegaram', String(E.cargas.length)); caixa(M + 124, 'Quilos que chegaram', kg(E.cargas.reduce((t, c) => t + c.kg, 0))); y += 18;
+  const tabela = (tit, cab, larg, al, linhas, tot) => {
+    cabe(16); y += 4; doc.setTextColor(...TINTA); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(tit, M, y); y += 6;
+    const xs = []; let x = M; larg.forEach(w => { xs.push(x); x += w; });
+    const lin = (vals, b) => {
+      const partes = vals.map((v, i) => doc.splitTextToSize(sem(v), larg[i] - 2)); const h = Math.max(...partes.map(p => p.length)) * 4;
+      cabe(h + 2); doc.setFontSize(b ? 8.5 : 9.5); doc.setFont('helvetica', b ? 'bold' : 'normal'); doc.setTextColor(...(b ? CINZA : TINTA));
+      partes.forEach((p, i) => doc.text(p, al[i] === 'r' ? xs[i] + larg[i] - 1 : xs[i] + 1, y, { align: al[i] === 'r' ? 'right' : 'left' }));
+      y += h - 2.2; doc.setDrawColor(...LINHA); doc.line(M, y, M + larg.reduce((a, b) => a + b, 0), y); y += 4;
+    };
+    lin(cab, true); linhas.forEach(l => lin(l, false)); if (tot) lin(tot, true);
+  };
+  if (E.cargas.length) tabela('Cargas que chegaram', ['Dia', 'Produto', 'Quanto', 'Preço', 'Pago'], [16, 56, 34, 46, 30], ['l', 'l', 'r', 'r', 'r'],
+    E.cargas.map(c => [dm(c.data), c.nome + (c.obs ? ' (' + c.obs + ')' : ''), c.qtd, c.preco ? precoTxt(c.preco) : 'sem preço', c.rs != null ? R(c.rs) : '-']), ['', 'Total pago', '', '', R(E.total)]);
+  if (E.porProd.length) tabela('Por produto', ['Produto', 'Chegou', 'Pago', 'R$/kg', 'Gasto no trato', 'Tem hoje'], [48, 26, 30, 20, 28, 30], ['l', 'r', 'r', 'r', 'r', 'r'],
+    E.porProd.map(x => [x.nome, x.chegou ? kg(x.chegou) : '-', x.rs != null ? R(x.rs) : '-', x.rsKg != null ? R(x.rsKg) : '-', x.gasto > 0.5 ? kg(x.gasto) : '-', x.hoje != null ? kg(x.hoje) : '-']));
+  cabe(14); y += 2; doc.setFontSize(8.5); doc.setTextColor(...CINZA);
+  ['Pago: preço informado ao registrar a chegada (por kg, tonelada, saco/bola ou total da carga). Carga sem preço não entra no total.',
+    'Gasto no trato: só os tratos lançados no período (pelos tratadores ou em Sobras -> Tratos do dia). Tem hoje: pela conta do app no dia em que o PDF foi gerado.']
+    .forEach(t => { const ls = doc.splitTextToSize(t, W - 2 * M); cabe(ls.length * 4); doc.text(ls, M, y); y += ls.length * 4 + 1; });
+  return doc.output('blob');
+}
