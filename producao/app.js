@@ -1125,7 +1125,7 @@ function aplicarCorte() {
   if (mt) gravar(K_TRR, tratosReg); if (ms) gravar(K_SOB, sobras); if (mr) gravar(K_SOBR, sobRasc); if (me) gravar(K_EST, est);
   return mt || ms || me || mr;
 }
-let eq = null, estAberto = null, estApagar = null;
+let eq = null, estAberto = null, estApagar = null, lembF = null;
 const UN_NOME = { kg: 'kg', t: 'toneladas', saco: 'sacos', bola: 'bolas' };
 const EM_BOLA = /pre ?secado|feno/; // pré-secado vem em bolas
 const gravarEst = () => gravar(K_EST, est);
@@ -1253,7 +1253,8 @@ function eqHtml() {
       ${sd && kg > Math.max(0, sd.kg) + 0.5 ? `<div class="aviso" style="margin:-4px 0 12px">Pela conta do app só tem ${kgTxt(Math.max(0, sd.kg))}. Se tiver mais, depois faça uma contagem.</div>` : ''}
       <p class="dica" style="margin:-6px 0 12px">Sai do estoque nesse dia e fica no histórico como <b>${esc(motivoTxt(f))}</b>. Não conta como trato.</p>`;
     }
-    else { const kg = n(sbNum(f.q)) * fatorUn(f.un); corpo = `<ul class="conf-l"><li><span>${f.tipo === 'chegou' ? 'Chegou' : 'Tem agora'}</span><b>${kgTxt(kg)}${emUn(kg, f.un)}</b></li>${f.tipo === 'novo' ? `<li><span>Gasta por dia</span><b>${f.temCons ? kgTxt(n(sbNum(f.manual))) : 'não sei'}</b></li>` : ''}${f.obs ? `<li><span>Obs.</span><b>${esc(f.obs)}</b></li>` : ''}</ul>`; }
+    else { const kg = n(sbNum(f.q)) * fatorUn(f.un), cDep = f.tipo === 'chegou' ? (est.movs || []).filter(m => m.prod === f.prod && m.tipo === 'contagem' && m.data > d).map(m => m.data).sort().pop() : null;
+      corpo = (cDep ? `<div class="aviso" style="margin:0 0 12px"><b>Tem uma contagem depois desse dia (${ddmm(cDep)}).</b> A contagem já vale como o estoque daquele dia, então esta chegada fica no histórico mas <b>não muda o estoque</b>. Se ela não entrou na contagem, volte e use a data de hoje.</div>` : '') + `<ul class="conf-l"><li><span>${f.tipo === 'chegou' ? 'Chegou' : 'Tem agora'}</span><b>${kgTxt(kg)}${emUn(kg, f.un)}</b></li>${f.tipo === 'novo' ? `<li><span>Gasta por dia</span><b>${f.temCons ? kgTxt(n(sbNum(f.manual))) : 'não sei'}</b></li>` : ''}${f.obs ? `<li><span>Obs.</span><b>${esc(f.obs)}</b></li>` : ''}</ul>`; }
     return `<div class="card conf" id="conf"><p class="conf-t">${tit2} · ${ddmm(d)}${d === hoje() ? ' (hoje)' : ''}</p>${corpo}
       ${f.tipo !== 'chegou' && f.tipo !== 'baixa' ? `<p class="dica" style="margin:-6px 0 12px">É o que tem ${d === hoje() ? 'agora' : 'no fim desse dia'}, depois do trato. O app desconta o trato a partir do dia seguinte.</p>` : ''}
       <div class="row"><button class="btn lin" data-act="eq-voltar">Voltar</button><button class="btn pri" data-act="eq-ok">Confirmar</button></div></div>`;
@@ -1317,37 +1318,45 @@ function telaEstoque() {
   const S = situacao().sort((a, b) => ORDEM[a.pv.estado] - ORDEM[b.pv.estado] || (a.pv.dias ?? 1e9) - (b.pv.dias ?? 1e9) || a.p.nome.localeCompare(b.p.nome));
   const M = motorEst(), h = hoje(), dh = M.dia(h), av = est.aviso || 3, temAlgum = S.some(x => x.sd);
   const al = S.filter(x => x.pv.estado === 'pedir' || x.pv.estado === 'acabou');
-  const fonte = x => { if (x.conf) return `trato confirmado (${x.conf} de ${x.n})`; if (x.reg) return 'trato de hoje'; const ks = LOTES_SOB.filter(lt => lt.re.test(x.l.aba) || lt.re.test(x.l.dieta || '')); return ks.length && x.v !== vacasDe(x.l) ? 'último trato registrado' : 'aba Trato'; };
+  const fonte = x => x.conf ? `${x.conf} de ${x.n} ${x.n === 1 ? 'trato lançado' : 'tratos lançados'}` : 'ainda não lançado (não desconta)';
   return `
   ${eq ? eqHtml() : ''}
   ${est.movs.some(m => m.semPeso) ? `<div class="aviso"><b>Saída sem peso:</b> ${est.movs.filter(m => m.semPeso).map(m => `${esc(qtdTxt(m).replace(' (sem peso)', ''))} de ${esc(m.prodNome || m.prod)}${m.por ? ` (${esc(m.por)})` : ''}`).join(', ')}. Cadastre quantos kg tem cada bola/saco desse produto (toque no produto → Contar) para a baixa entrar no estoque.</div>` : ''}
   ${al.length ? `<div class="aviso est-al"><b>Pedir já:</b> ${al.map(x => `${esc(x.p.nome)} (${x.pv.estado === 'acabou' ? 'acabou pela conta' : 'até ' + ddmm(x.pv.acaba)})`).join(', ')}</div>` : ''}
   <section class="card">${tit('estoque', 'Estoque da dieta')}
-    ${!temAlgum ? `<p class="dica" style="margin:0 0 12px">Comece contando o que tem de cada produto. Depois o app desconta sozinho o trato de cada dia e avisa ${av} dias antes de acabar.</p>` : ''}
+    ${!temAlgum ? `<p class="dica" style="margin:0 0 12px">Comece contando o que tem de cada produto. Depois, cada trato que os tratadores lançam sai do estoque na hora, e o app avisa ${av} dias antes de acabar.</p>` : ''}
     <div class="silos">${S.map(x => { const [cls, txt] = PILL[x.pv.estado]; return `<button class="silo-b ${estAberto === x.p.id ? 'sel' : ''}" data-estab="${esc(x.p.id)}" aria-pressed="${estAberto === x.p.id}">
       ${siloSvg(x.p, x.sd, x.pv.estado)}
       <b class="silo-n">${esc(x.p.nome)}</b><span class="silo-q">${x.sd ? kgTxt(Math.max(0, x.sd.kg)) : '—'}</span><span class="pill ${cls}">${x.pv.estado === 'ok' || x.pv.estado === 'atencao' || x.pv.estado === 'pedir' ? (Math.floor(x.pv.dias) < 1 ? '< 1 dia' : Math.floor(x.pv.dias) + (Math.floor(x.pv.dias) === 1 ? ' dia' : ' dias')) : txt}</span></button>`; }).join('')}</div>
     ${(() => { const x = S.find(y => y.p.id === estAberto); if (!x) return `<p class="dica" style="margin:10px 0 0">Toque num silo para ver, registrar o que chegou ou contar.</p>`; const u = unDe(x.p.id), [cls, txt] = PILL[x.pv.estado]; return `<div class="est-det" id="est-det">
       <div class="est-det-cab"><b>${esc(x.p.nome)}</b><span class="pill ${cls}">${txt}</span></div>
       <p class="dica" style="margin:4px 0 0"><b>${x.sd ? kgTxt(Math.max(0, x.sd.kg)) : 'Sem estoque cadastrado'}</b>${x.sd ? emUn(Math.max(0, x.sd.kg), u) : ''}${x.sd && x.sd.cheio ? ` · ${Math.round(x.sd.nivel * 100)}% de ${kgTxt(x.sd.cheio)} (${ddmm(x.sd.cheioEm)})` : ''}</p>
-      <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : x.pv.base && x.pv.base.real ? ` (média dos tratos salvos nos últimos ${x.pv.base.dias} dias)` : ' (pela dieta × nº de vacas, até ter 3 dias de tratos salvos)'}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
-      ${x.sd ? `<p class="dica" style="margin:4px 0 0">Desde a contagem de ${ddmm(x.sd.desde)}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasReg + x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com o trato registrado, ${x.sd.diasEst} pela aba Trato.` : ''}</p>` : ''}
+      <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : x.pv.base && x.pv.base.real ? ` (média dos tratos salvos nos últimos ${x.pv.base.dias} dias)` : ' (pelo último trato lançado de cada lote, até ter 3 dias de tratos)'}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
+      ${x.sd ? `<p class="dica" style="margin:4px 0 0">${x.sd.semCont ? `Desde a primeira chegada (${ddmm(x.sd.desde)}), sem contagem` : `Desde a contagem de ${ddmm(x.sd.desde)}`}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com trato lançado; ${x.sd.diasEst} ${x.sd.diasEst === 1 ? 'dia' : 'dias'} sem trato lançado (não descontou).` : ''}</p>` : ''}
       <div class="row" style="margin-top:10px"><button class="btn pri" data-act="est-chegou" data-id="${esc(x.p.id)}">Chegou</button><button class="btn lin" data-act="est-contar" data-id="${esc(x.p.id)}">Contar</button>${x.sd ? `<button class="btn lin est-bx-b" data-act="est-baixa" data-id="${esc(x.p.id)}">Dar baixa: estragou, bezerras…</button>` : ''}</div>
-      ${x.pv.avisar ? (() => { const dAv = x.pv.avisar < h ? h : x.pv.avisar; return `<a class="btn amb full" style="margin-top:10px" href="${esc(agUrl(`Pedir ${x.p.nome}`, dAv, '07:00', `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.`))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Lembrete no celular em ${ddmm(dAv)}</a>`; })() : ''}
+      ${(() => { // lembrete no celular: o app sugere o dia (avisar antes de acabar), mas você escolhe o dia e a hora
+        const sug = x.pv.avisar ? (x.pv.avisar < h ? h : x.pv.avisar) : maisDias(h, 1);
+        if (!lembF || lembF.prod !== x.p.id) lembF = { prod: x.p.id, data: sug, hora: '07:00' };
+        const dv = lembF.data && lembF.data >= h ? lembF.data : sug, hv = /^\d\d:\d\d$/.test(lembF.hora) ? lembF.hora : '07:00';
+        const txt = x.pv.avisar ? `Pedir ${x.p.nome}` : `Conferir estoque: ${x.p.nome}`;
+        const notas = x.pv.acaba ? `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.` : `Conferir o estoque de ${x.p.nome} no app Trato e Estoque.`;
+        return `<div class="lemb-b"><b>Lembrete no celular</b>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}
+          <div class="lemb-c"><div class="f"><label for="lb-data">Dia</label><input type="date" class="txt data" id="lb-data" value="${dv}" min="${h}"></div><div class="f"><label for="lb-hora">Hora</label><input type="time" class="txt data" id="lb-hora" value="${hv}"></div></div>
+          <a class="btn amb full" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
       ${movsHtml(x.p.id)}
       ${x.p.extra ? `<p style="margin:10px 0 0"><button class="btn perigo" data-act="est-tirar" data-id="${esc(x.p.id)}">Tirar este produto</button></p>` : ''}
     </div>`; })()}
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="est-todos">Contar todos</button><button class="btn lin" data-act="est-novo">Outro produto</button></div>
   </section>
-  <section class="card">${tit('rebanho', 'Vacas na conta de hoje')}
-    <table class="tab"><thead><tr><th>Lote da dieta</th><th>Vacas</th><th>De onde veio</th></tr></thead><tbody>
-    ${dh.lotes.map(x => `<tr><td>${esc(nomeLote(x.l))}</td><td class="b">${x.v}</td><td style="font-size:12.5px;color:var(--ink-2)">${fonte(x)}</td></tr>`).join('')}</tbody></table>
-    <p class="dica">O estoque desconta o <b>trato confirmado</b> no app dos tratadores. Sem confirmação, usa as vacas registradas nas sobras, o último número conhecido ou o da aba Dieta, e o relatório mostra o trato que faltou confirmar.</p>
+  <section class="card">${tit('rebanho', 'Trato lançado hoje')}
+    <table class="tab"><thead><tr><th>Lote da dieta</th><th>Vacas</th><th>Tratadores</th></tr></thead><tbody>
+    ${dh.lotes.map(x => `<tr><td>${esc(nomeLote(x.l))}</td><td class="b">${x.conf ? x.v : '—'}</td><td style="font-size:12.5px;color:var(--ink-2)">${fonte(x)}</td></tr>`).join('')}</tbody></table>
+    <p class="dica">O estoque desconta <b>só o que os tratadores lançam</b> no app do trato: cada trato salvo (nº de vacas × dieta) sai do estoque na hora. Lote sem trato lançado não desconta. Se esqueceram de lançar, anote em <b>Sobras → Tratos do dia</b>.</p>
   </section>
   <section class="card">${tit('ocorr', 'Avisar quando faltar')}
     <div class="chips">${[2, 3, 5, 7].map(v => `<button class="chip" data-eav="${v}" aria-pressed="${av === v && !est.avOutro}">${v} dias</button>`).join('')}<button class="chip" data-eav="outro" aria-pressed="${!!est.avOutro}">Outro</button></div>
     ${est.avOutro ? `<div class="f" style="margin-top:10px;max-width:200px"><label for="est-av">Outro: quantos dias antes?</label><input class="num" id="est-av" inputmode="numeric" maxlength="2" value="${est.avOutro ? av : ''}"></div>` : ''}
-    <p class="dica">O aviso aparece aqui e na tela de lançamento. Para tocar no celular, abra o produto e toque em "Lembrete no celular".</p>
+    <p class="dica">O aviso aparece aqui e na tela de lançamento. Para tocar no celular, abra o produto (toque no silo): em "Lembrete no celular" você escolhe o dia e a hora.</p>
   </section>`;
 }
 function movsHtml(id) {
@@ -1434,6 +1443,7 @@ function estChange(e) {
   const t = e.target; if (view !== 'estoque') return false;
   if (t.dataset.estun && eq) { eq.linhas[t.dataset.estun].un = { ...eq.linhas[t.dataset.estun].un, t: t.value }; render(); return true; }
   if (t.id === 'eq-data' && eq) { eq.data = t.value; t.blur(); return true; }
+  if ((t.id === 'lb-data' || t.id === 'lb-hora') && lembF) { if (t.value) lembF[t.id === 'lb-data' ? 'data' : 'hora'] = t.value; t.blur(); render(); return true; }
   if (t.id === 'est-av') { const v = parseInt(t.value, 10); if (v >= 1 && v <= 60) { est.aviso = v; gravarEst(); render(); } else toast('Escreva de 1 a 60 dias.'); return true; }
   return false;
 }
