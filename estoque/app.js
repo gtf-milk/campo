@@ -1431,7 +1431,7 @@ function telaEstoque() {
         const notas = x.pv.acaba ? `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.` : `Conferir o estoque de ${x.p.nome} no app Trato e Estoque.`;
         return `<div class="lemb-b"><div class="lemb-t"><b>Lembrete no celular</b><button class="ic-btn mini" data-act="lb-fechar" aria-label="Fechar">×</button></div>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}<small>O lembrete é só deste celular: cada um marca o seu.</small>${/Android/i.test(navigator.userAgent) ? '<small>No Calendário, deixe a notificação na hora do evento e toque em <b>Salvar</b>.</small>' : '<small><b>No iPhone:</b> na página verde toque em <b>Adicionar ao Calendário do iPhone</b>; na tela do evento, toque em <b>Adicionar ao Calendário</b> lá embaixo (o ✓ azul de cima só fecha, sem salvar).</small>'}
           <div class="lemb-c"><div class="f"><label for="lb-data">Dia</label><input type="date" class="txt data" id="lb-data" value="${dv}" min="${h}"></div><div class="f"><label for="lb-hora">Hora</label><input type="time" class="txt data" id="lb-hora" value="${hv}"></div></div>
-          <a class="btn amb full lemb-a" data-lbcriar="${esc(x.p.id)}" data-d="${dv}" data-h="${hv}" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
+          <a class="btn amb full lemb-a" data-lbcriar="${esc(x.p.id)}" data-d="${dv}" data-h="${hv}" data-t="${esc(txt)}" data-n="${esc(notas)}" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
       ${movsHtml(x.p.id)}
       ${x.p.extra ? `<p style="margin:10px 0 0"><button class="btn perigo" data-act="est-tirar" data-id="${esc(x.p.id)}">Tirar este produto</button></p>` : ''}
     </div>`; })()}
@@ -1559,7 +1559,15 @@ function estChange(e) {
   const t = e.target; if (view !== 'estoque') return false;
   if (t.dataset.estun && eq) { eq.linhas[t.dataset.estun].un = { ...eq.linhas[t.dataset.estun].un, t: t.value }; render(); return true; }
   if (t.id === 'eq-data' && eq) { eq.data = t.value; t.blur(); return true; }
-  if ((t.id === 'lb-data' || t.id === 'lb-hora') && lembF) { if (t.value) lembF[t.id === 'lb-data' ? 'data' : 'hora'] = t.value; t.blur(); render(); return true; }
+  if ((t.id === 'lb-data' || t.id === 'lb-hora') && lembF) {   // não fecha a roda da hora no meio: só atualiza o botão
+    if (t.value) lembF[t.id === 'lb-data' ? 'data' : 'hora'] = t.value;
+    const a = document.querySelector('.lemb-a'), h = hoje();
+    if (a) {
+      const dv = lembF.data && lembF.data >= h ? lembF.data : a.dataset.d, hv = /^\d\d:\d\d$/.test(lembF.hora) ? lembF.hora : a.dataset.h;
+      a.dataset.d = dv; a.dataset.h = hv; a.href = agUrl(a.dataset.t, dv, hv, a.dataset.n); a.textContent = `Criar lembrete para ${ddmm(dv)} às ${hv}`;
+    }
+    return true;
+  }
   if (t.id === 'est-av') { const v = parseInt(t.value, 10); if (v >= 1 && v <= 60) { est.aviso = v; gravarEst(); render(); } else toast('Escreva de 1 a 60 dias.'); return true; }
   return false;
 }
