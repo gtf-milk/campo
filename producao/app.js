@@ -1415,7 +1415,7 @@ function telaEstoque() {
       ${siloSvg(x.p, x.sd, x.pv.estado)}
       <b class="silo-n">${esc(x.p.nome)}</b><span class="silo-q">${x.sd ? kgTxt(Math.max(0, x.sd.kg)) : '—'}</span><span class="pill ${cls}">${x.pv.estado === 'ok' || x.pv.estado === 'atencao' || x.pv.estado === 'pedir' ? (Math.floor(x.pv.dias) < 1 ? '< 1 dia' : Math.floor(x.pv.dias) + (Math.floor(x.pv.dias) === 1 ? ' dia' : ' dias')) : txt}</span></button>`; }).join('')}</div>
     ${(() => { const x = S.find(y => y.p.id === estAberto); if (!x) return `<p class="dica" style="margin:10px 0 0">Toque num silo para ver, registrar o que chegou ou contar.</p>`; const u = unDe(x.p.id), [cls, txt] = PILL[x.pv.estado]; return `<div class="est-det" id="est-det">
-      <div class="est-det-cab"><b>${esc(x.p.nome)}</b><span class="pill ${cls}">${txt}</span></div>
+      <div class="est-det-cab"><b>${esc(x.p.nome)}</b><span class="pill ${cls}">${txt}</span><button class="btn lin mini-b" data-act="est-fechar">Fechar</button></div>
       <p class="dica" style="margin:4px 0 0"><b>${x.sd ? kgTxt(Math.max(0, x.sd.kg)) : 'Sem estoque cadastrado'}</b>${x.sd ? emUn(Math.max(0, x.sd.kg), u) : ''}${x.sd && x.sd.cheio ? ` · ${Math.round(x.sd.nivel * 100)}% de ${kgTxt(x.sd.cheio)} (${ddmm(x.sd.cheioEm)})` : ''}</p>
       <p class="dica" style="margin:4px 0 0">${diasTxt(x.pv)} · gasta ${kgTxt(x.pv.cd)} por dia${x.p.extra ? ' (você informou)' : x.pv.base && x.pv.base.real ? ` (média dos tratos salvos nos últimos ${x.pv.base.dias} dias)` : ' (pelo último trato lançado de cada lote, até ter 3 dias de tratos)'}${x.pv.bz ? `, contando ${kgTxt(x.pv.bz)} por dia das bezerras (média de ${BZ_DIAS} dias)` : ''}</p>
       ${x.sd ? `<p class="dica" style="margin:4px 0 0">${x.sd.semCont ? `Desde a primeira chegada (${ddmm(x.sd.desde)}), sem contagem` : `Desde a contagem de ${ddmm(x.sd.desde)}`}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com trato lançado; ${x.sd.diasEst} ${x.sd.diasEst === 1 ? 'dia' : 'dias'} sem trato lançado (não descontou).` : ''}</p>` : ''}
@@ -1531,6 +1531,7 @@ function estClique(b, d) {
     case 'eq-voltar': eq.conf = false; render(); return true;
     case 'eq-ok': { const t = eq.tipo, ed = !!eq.editId; if (salvarEq()) { eq = null; render(); scrollTo(0, 0); toast(ed ? 'Alteração salva ✓' : t === 'chegou' ? 'Entrada salva ✓' : t === 'baixa' ? 'Baixa salva ✓' : t === 'novo' ? 'Produto cadastrado ✓' : 'Estoque salvo ✓'); } return true; }
     case 'est-alt': abrirAlterar(d.id); return true;
+    case 'est-fechar': estAberto = null; lembAberto = null; estApagar = null; movsTodos = null; render(); return true;
     case 'lb-abrir': lembAberto = d.id; lembF = null; render(); setTimeout(() => $('.lemb-b')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 40); return true;
     case 'lb-fechar': lembAberto = null; render(); return true;
     case 'est-rel': view = 'relatorio'; render(); setTimeout(() => $('#rel-est')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); return true;
