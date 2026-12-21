@@ -41,7 +41,7 @@ export function tabelaVacasHtml(linhas, { aberto = '', hoje = '', act = 'hv-dia'
   const rotulo = d => { const dt = deIso(d); return d === hoje ? '<b>Hoje</b>' : d === ontem ? '<b>Ontem</b>' : `<b>${dt.getDate()}/${String(dt.getMonth() + 1).padStart(2, '0')}</b><small>${SEM[dt.getDay()]}</small>`; };
   const det = r => {
     const dt = deIso(r.d);
-    const itens = r.L.filter(x => x.ts.length).map(x => `<li><b>${esc(curto(x.l))}</b><span>${x.slots.map((t, k) => `${x.N > 1 ? turno(k + 1, x.N) + ': ' : ''}${t ? `<b>${t.vacas}</b> ${x.l.recria ? 'animais' : 'vacas'}${t.tratador ? ` · ${esc(t.tratador)}` : ''}${t.lancado ? ' · lançado depois pelo líder' : hora(t.em) ? ` · ${hora(t.em)}` : ''}${(t.alteracoes || []).length ? ` <small>(alterado, era ${t.alteracoes[0].antes})</small>` : ''}` : '<span class="hv-falta">não salvo</span>'}`).join('<br>')}${x.canc ? `<br><small>${x.canc === 1 ? '1 cancelado' : x.canc + ' cancelados'} (não fez)</small>` : ''}</span></li>`).join('');
+    const itens = r.L.filter(x => x.ts.length).map(x => `<li><b>${esc(curto(x.l))}</b><span>${x.slots.map((t, k) => `${x.N > 1 ? turno(k + 1, x.N) + ': ' : ''}${t ? `<b>${t.vacas}</b> ${x.l.recria ? 'animais' : 'vacas'}${t.tratador ? ` · ${esc(t.tratador)}` : ''}${t.lancado ? ' · lançado depois pelo líder' : hora(t.em) ? ` · ${hora(t.em)}` : ''}${(t.alteracoes || []).length ? ` <small>(alterado, era ${t.alteracoes[0].antes})</small>` : ''}${t.obs ? `<br><small class="hv-obs">Obs.: ${esc(t.obs)}</small>` : ''}` : '<span class="hv-falta">não salvo</span>'}`).join('<br>')}${x.canc ? `<br><small>${x.canc === 1 ? '1 cancelado' : x.canc + ' cancelados'} (não fez)</small>` : ''}</span></li>`).join('');
     return `<tr class="hv-det"><td colspan="${lotes.length + 2}"><p class="hv-det-t">${SEM_L[dt.getDay()]}, ${dt.getDate()}/${String(dt.getMonth() + 1).padStart(2, '0')}</p>${itens ? `<ul class="hv-ul">${itens}</ul>` : '<p class="hv-det-t" style="font-weight:600">Nenhum trato salvo nesse dia.</p>'}</td></tr>`;
   };
   return `<div class="hv-wrap"><table class="hv"><thead><tr><th>Dia</th>${lotes.map(l => `<th>${esc(curto(l))}</th>`).join('')}<th>Total</th></tr></thead><tbody>
@@ -55,7 +55,7 @@ export const HV_CSS = `.hv-wrap{overflow-x:auto;margin:0 -4px}.hv{width:100%;bor
 .hv td{padding:9px 3px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}.hv td:first-child small{display:block;font-size:11px;color:var(--ink-2)}
 .hv td i{font-style:normal;color:var(--ink-2)}.hv sup{color:var(--warn);font-weight:800}
 .hv-l{cursor:pointer}.hv-l.aberto td{background:var(--brand-soft)}.hv-l.vazio td{color:var(--ink-2)}
-.hv-tot{font-weight:800}.hv-ainda{color:var(--ink-2)}.hv-nada{color:var(--line)}.hv-falta{color:var(--danger);font-weight:800}
+.hv-tot{font-weight:800}.hv-ainda{color:var(--ink-2)}.hv-nada{color:var(--line)}.hv-falta{color:var(--danger);font-weight:800}.hv-obs{color:#6B4300;font-weight:700}
 .hv-det td{background:var(--brand-soft);white-space:normal;text-align:left;padding:4px 8px 12px}.hv-det-t{margin:4px 0 6px;font-weight:800;font-size:13px}
 .hv-ul{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:13.5px}.hv-ul li{display:grid;grid-template-columns:72px 1fr;gap:8px}.hv-ul small{color:var(--ink-2)}
 .hv-leg{font-size:12px;color:var(--ink-2);margin:8px 0 0;line-height:1.4}`;

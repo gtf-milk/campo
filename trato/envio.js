@@ -85,7 +85,7 @@ export async function entrar(usuario, senha) {
 export async function sairConta() { if (auth) await FB.signOut(auth); }
 
 const slug = s => String(s || 'tratador').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tratador';
-const marcaT = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
+const marcaT = t => [t.em, t.alteradoEm, t.obsEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
 const marcaS = r => r.alteradoEm || r.salvoEm || '';
 // o que tem que estar no banco: cada trato, cada dia de sobra e cada saída do estoque
 function docs() {

@@ -761,7 +761,7 @@ function sbPlano(dias) {
 }
 function trPlano(trs) { // tratos novos e os que foram cancelados depois
   const novos = [], cancel = [];
-  const marca = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
+  const marca = t => [t.em, t.alteradoEm, t.obsEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
   const altera = [];
   for (const t of Object.values(trs || {})) { const c = tratosReg[t.id]; if (!c) novos.push(t); else if (t.cancelado && !c.cancelado) cancel.push(t); else if (marca(t) > marca(c)) altera.push(t); }
   return { novos, cancel, altera };

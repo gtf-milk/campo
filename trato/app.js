@@ -76,7 +76,7 @@ function setTratos(l, t) { const o = ler(K_TTRATOS, {}); o[l.aba] = t; gravar(K_
 // ---------- confirmar o trato: só depois de confirmado ele conta para o estoque do Ivonei ----------
 let trConf = null; // { tipo: 'confirmar' | 'cancelar', id? }
 // os tratos de todos os celulares (chegam pelo banco) + os deste celular; vale o mais novo (alterado ou cancelado depois)
-const marcaT = t => [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
+const marcaT = t => [t.em, t.alteradoEm, t.obsEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop() || '';
 function todosTratos() {
   const o = { ...historico.tratos };
   for (const t of Object.values(tratosReg)) if (!o[t.id] || marcaT(t) >= marcaT(o[t.id])) o[t.id] = t;
@@ -94,6 +94,16 @@ const turnoNome = (k, N) => N === 2 ? (k === 1 ? 'Manhã' : 'Tarde') : N === 1 ?
 const turnoDe = t => t.turno || turnoNome(t.ordem || 1, t.n || 1);
 const fazerTxt = (k, N) => N === 2 ? (k === 1 ? 'Fazer o trato da manhã' : 'Fazer o trato da tarde') : `Fazer o ${k}º trato`;
 let trForm = { k: null, v: '', conf: false }; // digitando o nº de vacas do trato k
+// observação do trato (opcional): opções rápidas + "Outro" (texto obrigatório)
+const OBS_OP = [['atrasou', 'Trato atrasou'], ['vagao', 'Vagão estragou'], ['faltou', 'Faltou alimento'], ['cocho', 'Problema no cocho'], ['outro', 'Outro']];
+let obsF = null; // { id (trato salvo) | null (trato novo), sel: [], txt: '' }
+const obsTexto = f => { const t = OBS_OP.filter(([v]) => v !== 'outro' && f.sel.includes(v)).map(([, n]) => n); if (f.sel.includes('outro') && f.txt.trim()) t.push(f.txt.trim()); return t.join(' · ').slice(0, 300); };
+const obsValida = f => !f.sel.includes('outro') || f.txt.trim().length > 0;
+function obsDe(t) { if (!t || !t.obs) return { sel: [], txt: '' }; const sel = [], resto = []; for (const p of String(t.obs).split(' · ')) { const o = OBS_OP.find(([v, n]) => v !== 'outro' && n === p); if (o) sel.push(o[0]); else resto.push(p); } if (resto.length) sel.push('outro'); return { sel, txt: resto.join(' · ') }; }
+function obsCampos(f) {
+  return `<div class="chips" style="margin-top:6px">${OBS_OP.map(([v, n]) => `<button class="chip" data-obs="${v}" aria-pressed="${f.sel.includes(v)}">${n}</button>`).join('')}</div>
+    ${f.sel.includes('outro') ? `<div class="f" style="margin-top:10px"><label for="tr-obs">Outro: o que aconteceu?</label><textarea class="txt" id="tr-obs" maxlength="200" rows="2" placeholder="Ex.: chegou tarde porque o trator atolou">${esc(f.txt)}</textarea></div>` : ''}`;
+}
 let trAlt = null; // { id, v, conf }: alterando o nº de vacas de um trato já salvo (fica registrado)
 const soNum = v => { const x = parseInt(String(v).replace(/\D/g, ''), 10); return x >= 1 && x <= 999 ? x : null; };
 const vacasDig = () => soNum(trForm.v);
@@ -217,13 +227,18 @@ function telaTrato() {
   const verT = trVer && slots.some(x => x.t && x.t.id === trVer) && !digitando && !alt && !canc ? trVer : null;
   const lista = `<section class="card">${tit('cocho', N > 1 ? `Tratos de hoje · ${N} por dia` : 'Trato de hoje')}
     <ul class="tr-slots">${slots.map(x => x.t
-      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> ${UN(l)} · ${hhmm(x.t.em)}${meu(x.t) ? '' : ` · ${esc(x.t.tratador || '')}`}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button>${meu(x.t) ? `<button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button>` : ''}</li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
+      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> ${UN(l)} · ${hhmm(x.t.em)}${meu(x.t) ? '' : ` · ${esc(x.t.tratador || '')}`}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}${x.t.obs ? `<small class="tr-obs">Obs.: ${esc(x.t.obs)}</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button>${meu(x.t) ? `<span class="tr-bts"><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button><button class="hoje-btn" data-act="obs-abrir" data-id="${x.t.id}">${x.t.obs ? 'Obs.' : '+ Obs.'}</button></span>` : ''}</li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
       : `<li class="${digitando && prox.k === x.k ? 'agora' : ''}"><b>${turnoNome(x.k, N)}</b><span class="falta">${digitando && prox.k === x.k ? 'contando agora' : 'ainda não'}</span></li>`).join('')}</ul>
     ${ultimo && !verT && !digitando && !alt && !canc ? `<p class="dica" style="margin:10px 0 0">Toque no trato salvo para abrir a dieta.</p>` : ''}
     ${!digitando && !alt && !canc && prox && ultimo ? `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-proximo">${fazerTxt(prox.k, N)}</button>` : ''}
   </section>`;
   let meio = '';
-  if (canc) meio = `<section class="card conf" id="conf"><p class="conf-t">Cancelar o trato ${N > 1 ? `da ${turnoDe(canc).toLowerCase()} ` : ''}(${canc.vacas} ${UN(l)}, ${hhmm(canc.em)})?</p>
+  const obsT = obsF && obsF.id != null && tratosReg[obsF.id] && !tratosReg[obsF.id].cancelado ? tratosReg[obsF.id] : null;
+  if (obsT && !canc && !alt && !digitando) meio = `<section class="card conf" id="conf"><p class="conf-t">Observação ${N > 1 ? `· ${turnoDe(obsT)} ` : ''}(${obsT.vacas} ${UN(l)}, ${hhmm(obsT.em)})</p>
+    <p class="dica" style="margin:0 0 6px">Marque o que aconteceu. O Ivonei vê junto com o trato.</p>${obsCampos(obsF)}
+    <div class="row" style="margin-top:14px"><button class="btn lin" data-act="obs-fechar">Voltar</button><button class="btn pri" data-act="obs-salvar">Salvar</button></div>
+    ${obsT.obs ? '<button class="lnk" data-act="obs-tirar">Apagar a observação</button>' : ''}</section>`;
+  else if (canc) meio = `<section class="card conf" id="conf"><p class="conf-t">Cancelar o trato ${N > 1 ? `da ${turnoDe(canc).toLowerCase()} ` : ''}(${canc.vacas} ${UN(l)}, ${hhmm(canc.em)})?</p>
     <p class="dica" style="margin:0 0 12px">Só se esse trato não foi feito ou foi salvo no lote errado. Fica registrado para o Ivonei.</p>
     <div class="row"><button class="btn lin" data-act="tr-nao">Voltar</button><button class="btn perigo" data-act="tr-cancelar-sim">Sim, cancelar</button></div></section>`;
   else if (alt && trAlt.conf) meio = `<section class="card conf" id="conf"><p class="conf-t">Alterar ${N > 1 ? `o trato da ${turnoDe(alt).toLowerCase()}` : 'o trato'}?</p>
@@ -239,10 +254,12 @@ function telaTrato() {
     meio = `<section class="card conf" id="conf"><p class="conf-t">Está certo?</p>
     <p class="tr-num"><b>${v}</b> ${UN(l)}</p><p class="tr-conf-lote">${esc(nomeLote(l))}${N > 1 ? ` · ${turnoNome(prox.k, N)}` : ''}</p>
     ${longe(v, u) ? `<div class="aviso" style="margin:0 0 12px">No último trato deste lote foram <b>${u.vacas} ${UN(l)}</b>. Confira a contagem.</div>` : ''}
+    ${obsF && obsF.id == null && obsTexto(obsF) ? `<p class="tr-obs-c">Observação: <b>${esc(obsTexto(obsF))}</b></p>` : ''}
     <div class="row"><button class="btn lin" data-act="tr-nao">Corrigir</button><button class="btn pri" data-act="tr-sim">Sim, salvar</button></div></section>`;
   } else if (digitando) meio = `<section class="card">${tit('cocho', N > 1 ? `${turnoNome(prox.k, N)}: ${l.recria ? 'quantos animais' : 'quantas vacas'} tem no lote?` : `${l.recria ? 'Quantos animais' : 'Quantas vacas'} tem no lote?`)}
     <p class="dica" style="margin:0 0 10px">Conte ${l.recria ? 'os animais' : 'as vacas'} e digite o número. A dieta aparece depois de salvar.</p>
     <div class="tr-dig"><input class="num" id="tr-vacas" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="${esc(trForm.v)}" aria-label="Número de ${UN(l)}"><span>${UN(l)}</span></div>
+    ${obsF && obsF.id == null ? `<label class="mut" style="font-weight:700;display:block;margin-top:14px">Aconteceu alguma coisa? (opcional)</label>${obsCampos(obsF)}` : `<button class="btn lin full" style="margin-top:12px" data-act="obs-novo">+ Observação (se aconteceu alguma coisa)</button>`}
     ${ultimo ? `<div class="row" style="margin-top:12px"><button class="btn lin" data-act="tr-voltar">Voltar</button><button class="btn pri" data-act="tr-salvar">Salvar</button></div>` : `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-salvar">Salvar</button>`}</section>`;
   return `
   ${faixaDia()}
@@ -505,6 +522,7 @@ document.addEventListener('input', e => {
   if (bx.f && t.id === 'bx-mot') { bx.f.motivoTxt = t.value; return; }
   if (bx.f && t.id === 'bx-prod') { bx.f.prodTxt = t.value; return; }
   if (bx.f && t.id === 'bx-un') { bx.f.un.nome = t.value; return; }
+  if (t.id === 'tr-obs' && obsF) { obsF.txt = t.value; return; }
   if (t.id === 'tr-vacas') { t.value = t.value.replace(/\D/g, '').slice(0, 3); trForm.v = t.value; return; }
   if (t.id === 'tr-alt' && trAlt) { t.value = t.value.replace(/\D/g, '').slice(0, 3); trAlt.v = t.value; return; }
   if (t.id === 't-tratos-n') {
@@ -547,8 +565,9 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
+  if (d.obs != null && obsF) { const i = obsF.sel.indexOf(d.obs); if (i >= 0) obsF.sel.splice(i, 1); else obsF.sel.push(d.obs); render(); if (d.obs === 'outro' && i < 0) setTimeout(() => $('#tr-obs')?.focus(), 40); return; }
   if (d.bxm != null || d.bxp != null || d.bxu != null) { const f = bx.f; if (d.bxm != null) f.motivo = d.bxm; if (d.bxp != null) { f.prod = d.bxp; f.un = { t: unPadrao(d.bxp) }; } if (d.bxu != null) f.un = { t: d.bxu }; render(); const alvo = d.bxm === 'outro' ? '#bx-mot' : d.bxp === 'outro' ? '#bx-prod' : d.bxu === 'outro' ? '#bx-un' : null; if (alvo) setTimeout(() => $(alvo)?.focus(), 40); return; }
-  if (d.lote != null && d.lote !== '') { trVer = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
+  if (d.lote != null && d.lote !== '') { trVer = null; obsF = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
   if (d.tv) { setVacas(vacasDe(loteAtual()) + +d.tv); render(); return; }
   if (d.tvset) { setVacas(+d.tvset); render(); return; }
   if (d.ttr) {
@@ -586,10 +605,22 @@ document.addEventListener('click', async e => {
     case 'sb-cancelar-alt': delete sobRasc[sb.dia]; gravar(K_SOBR, sobRasc); sb.form = null; render(); scrollTo(0, 0); toast('Alteração cancelada.'); return;
     case 'sb-conf-nao': sb.conf = null; render(); return;
     case 'sb-enviar': enviar(b); return;
-    case 'tr-salvar': { if (!vacasDig()) { toast('Digite o número de vacas do lote.'); $('#tr-vacas')?.focus(); return; } trForm.conf = true; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return; }
+    case 'tr-salvar': { if (!vacasDig()) { toast('Digite o número de vacas do lote.'); $('#tr-vacas')?.focus(); return; } if (obsF && obsF.id == null && !obsValida(obsF)) { toast('Escreva o que aconteceu no "Outro".'); $('#tr-obs')?.focus(); return; } trForm.conf = true; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return; }
     case 'tr-proximo': { const e = estadoTrato(loteAtual()); if (e.prox) trForm = { k: e.prox.k, v: '', conf: false }; render(); setTimeout(() => { const i = $('#tr-vacas'); if (i) { i.focus(); i.select(); } }, 50); return; }
-    case 'tr-voltar': trForm = { k: null, v: '', conf: false }; render(); return;
+    case 'tr-voltar': trForm = { k: null, v: '', conf: false }; obsF = null; render(); return;
     case 'tr-ver': trVer = trVer === d.id ? null : d.id; render(); return;
+    case 'obs-novo': obsF = { id: null, sel: [], txt: '' }; render(); return;
+    case 'obs-abrir': { const t = tratosReg[d.id]; if (!t) return; obsF = { id: t.id, ...obsDe(t) }; trAlt = null; trConf = null; trForm = { k: null, v: '', conf: false }; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); return; }
+    case 'obs-fechar': obsF = null; render(); return;
+    case 'obs-tirar': case 'obs-salvar': {
+      const t = obsF && tratosReg[obsF.id]; if (!t) { obsF = null; render(); return; }
+      if (b.dataset.act === 'obs-salvar' && !obsValida(obsF)) { toast('Escreva o que aconteceu no "Outro".'); $('#tr-obs')?.focus(); return; }
+      const novo = b.dataset.act === 'obs-tirar' ? '' : obsTexto(obsF), velho = { ...t };
+      if (novo === (t.obs || '')) { obsF = null; render(); return; }
+      t.obs = novo; t.obsEm = new Date().toISOString();
+      if (!gravar(K_TRREG, tratosReg)) { tratosReg[t.id] = velho; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      obsF = null; render(); toast(novo ? 'Observação salva ✓' : 'Observação apagada.'); return;
+    }
     case 'bx-abrir': bx.f = { motivo: '', motivoTxt: '', prod: produtosDieta()[0]?.id || 'outro', prodTxt: '', qtd: '', un: { t: unPadrao(produtosDieta()[0]?.id || '') } }; bx.conf = false; render(); setTimeout(() => $('#bx-card')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 40); return;
     case 'bx-fechar': bx.f = null; bx.conf = false; render(); return;
     case 'bx-salvar': { const e = bxErro(); if (e) { toast(e); return; } bx.conf = true; render(); setTimeout(() => $('#bx-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 40); return; }
@@ -605,7 +636,7 @@ document.addEventListener('click', async e => {
     case 'bx-cancelar': { const b0 = baixas[d.id]; if (!b0) return; if (bx.canc !== d.id) { bx.canc = d.id; render(); return; } b0.cancelado = { em: new Date().toISOString() }; bx.canc = null; gravar(K_BX, baixas); render(); toast('Saída cancelada. Fica registrado.'); return; }
     case 'bx-canc-nao': bx.canc = null; render(); return;
     case 'tr-trocar': trVer = null; loteSel = null; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return;
-    case 'tr-alterar': trAlt = { id: d.id, v: '', conf: false }; trForm = { k: null, v: '', conf: false }; trConf = null; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
+    case 'tr-alterar': obsF = null; trAlt = { id: d.id, v: '', conf: false }; trForm = { k: null, v: '', conf: false }; trConf = null; render(); setTimeout(() => $('#conf')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 30); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
     case 'tr-alt-voltar': trAlt = null; render(); return;
     case 'tr-alt-nao': trAlt.conf = false; render(); setTimeout(() => { const i = $('#tr-alt'); if (i) { i.focus(); i.select(); } }, 50); return;
     case 'tr-alt-salvar': { const t = tratosReg[trAlt.id], v = soNum(trAlt.v); if (!v) { toast('Digite o número certo de vacas.'); $('#tr-alt')?.focus(); return; } if (t && v === t.vacas) { toast('É o mesmo número que já está salvo.'); return; } trAlt.conf = true; render(); return; }
@@ -625,7 +656,9 @@ document.addEventListener('click', async e => {
       const itens = trItens(l, vacas, nT), turno = turnoNome(e.prox.k, nT);
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
       tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: e.prox.k, turno, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
+      const ob = obsF && obsF.id == null ? obsTexto(obsF) : ''; if (ob) { tratosReg[id].obs = ob; tratosReg[id].obsEm = em; }
       if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      obsF = null;
       setVacas(vacas); trConf = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); trVer = null; toast(nT > 1 ? `${turno}: salvo ✓ Toque nele para ver a dieta.` : 'Trato salvo ✓ Toque nele para ver a dieta.'); return;
     }
     case 'tr-cancelar-sim': { const t = tratosReg[trConf.id]; t.cancelado = { em: new Date().toISOString() }; gravar(K_TRREG, tratosReg); trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); toast('Trato cancelado. Fica registrado.'); return; }
