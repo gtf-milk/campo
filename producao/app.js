@@ -1180,9 +1180,17 @@ function aplicarCorte() {
   return mt || ms || me || mr;
 }
 let eq = null, estAberto = null, estApagar = null, lembF = null, lembAberto = null;
+// lembrete de cada celular: fica só neste aparelho (não vai para o banco); cada líder marca o dia que quiser
+const K_LEMB = 'prod.lembretes.cel.v1';
+const lembretes = () => ler(K_LEMB, {});
 const UN_NOME = { kg: 'kg', t: 'toneladas', saco: 'sacos', bola: 'bolas' };
 const EM_BOLA = /pre ?secado|feno/; // pré-secado vem em bolas
 const gravarEst = () => gravar(K_EST, est);
+function lembreteParaCelular() { // versão anterior guardava no produto (ia para todos): agora fica só no celular
+  let mud = false; const L = lembretes();
+  for (const [id, p] of Object.entries(est.produtos || {})) if (p && p.lembrete) { if (!L[id]) L[id] = p.lembrete; const { lembrete, ...r } = p; est.produtos[id] = r; mud = true; }
+  if (mud) { gravar(K_LEMB, L); gravarEst(); }
+}
 function listaProdutos() {
   const dieta = produtosDaDieta(tabelaTrato());
   const ids = new Set(dieta.map(p => p.id));
@@ -1392,6 +1400,7 @@ function siloSvg(p, sd, estado) {
     <text x="60" y="${nv > .3 ? Math.min(106, y0 + 18).toFixed(0) : 28 + 78 / 2 + 6}" class="silo-pct ${nv > .3 ? 'dentro' : ''}">${pct}</text></svg>`;
 }
 function telaEstoque() {
+  lembreteParaCelular();
   const S = situacao().sort((a, b) => ORDEM[a.pv.estado] - ORDEM[b.pv.estado] || (a.pv.dias ?? 1e9) - (b.pv.dias ?? 1e9) || a.p.nome.localeCompare(b.p.nome));
   const M = motorEst(), h = hoje(), dh = M.dia(h), av = est.aviso || 3, temAlgum = S.some(x => x.sd);
   const al = S.filter(x => x.pv.estado === 'pedir' || x.pv.estado === 'acabou');
@@ -1412,15 +1421,15 @@ function telaEstoque() {
       ${x.sd ? `<p class="dica" style="margin:4px 0 0">${x.sd.semCont ? `Desde a primeira chegada (${ddmm(x.sd.desde)}), sem contagem` : `Desde a contagem de ${ddmm(x.sd.desde)}`}: saiu ${kgTxt(x.sd.consumido)} no trato${x.sd.entrou ? `, chegou ${kgTxt(x.sd.entrou)}` : ''}${Object.entries(x.sd.saiu || {}).map(([k, kg]) => `, <b>${k === 'estragou' ? 'estragou' : k === 'bezerras' ? 'foi para as bezerras' : 'baixa por outro motivo'} ${kgTxt(kg)}</b>${emUn(kg, u)}`).join('')}.${x.sd.diasEst ? ` ${x.sd.diasReg} ${x.sd.diasReg === 1 ? 'dia' : 'dias'} com trato lançado; ${x.sd.diasEst} ${x.sd.diasEst === 1 ? 'dia' : 'dias'} sem trato lançado (não descontou).` : ''}</p>` : ''}
       <div class="row" style="margin-top:10px"><button class="btn pri" data-act="est-chegou" data-id="${esc(x.p.id)}">Chegou</button><button class="btn lin" data-act="est-contar" data-id="${esc(x.p.id)}">Contar</button>${x.sd ? `<button class="btn lin est-bx-b" data-act="est-baixa" data-id="${esc(x.p.id)}">Dar baixa: estragou, bezerras…</button>` : ''}</div>
       ${(() => { // lembrete no celular: fechado num botão; depois de criar, fica só uma linha "Lembrete marcado"
-        const sug = x.pv.avisar ? (x.pv.avisar < h ? h : x.pv.avisar) : maisDias(h, 1), lb = (est.produtos[x.p.id] || {}).lembrete;
+        const sug = x.pv.avisar ? (x.pv.avisar < h ? h : x.pv.avisar) : maisDias(h, 1), lb = lembretes()[x.p.id];
         if (lembAberto !== x.p.id) return lb && lb.data >= h
-          ? `<div class="lemb-ok">${ic('ocorr')}<span>Lembrete marcado para <b>${ddmm(lb.data)} às ${esc(lb.hora)}</b></span><button class="btn lin mini-b" data-act="lb-abrir" data-id="${esc(x.p.id)}">Mudar</button></div>`
+          ? `<div class="lemb-ok">${ic('ocorr')}<span>Lembrete marcado <small>(neste celular)</small> para <b>${ddmm(lb.data)} às ${esc(lb.hora)}</b></span><button class="btn lin mini-b" data-act="lb-abrir" data-id="${esc(x.p.id)}">Mudar</button></div>`
           : `<button class="btn lin full" style="margin-top:10px" data-act="lb-abrir" data-id="${esc(x.p.id)}">${ic('ocorr')} Lembrete no celular${x.pv.avisar ? ` (sugestão: ${ddmm(sug)})` : ''}</button>`;
         if (!lembF || lembF.prod !== x.p.id) lembF = { prod: x.p.id, data: lb && lb.data >= h ? lb.data : sug, hora: (lb && lb.hora) || '07:00' };
         const dv = lembF.data && lembF.data >= h ? lembF.data : sug, hv = /^\d\d:\d\d$/.test(lembF.hora) ? lembF.hora : '07:00';
         const txt = x.pv.avisar ? `Pedir ${x.p.nome}` : `Conferir estoque: ${x.p.nome}`;
         const notas = x.pv.acaba ? `Pela conta do app, ${x.p.nome} acaba por volta de ${ddmm(x.pv.acaba)} (gasta ${kgTxt(x.pv.cd)} por dia). Confira o estoque e faça o pedido.` : `Conferir o estoque de ${x.p.nome} no app Trato e Estoque.`;
-        return `<div class="lemb-b"><div class="lemb-t"><b>Lembrete no celular</b><button class="ic-btn mini" data-act="lb-fechar" aria-label="Fechar">×</button></div>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}
+        return `<div class="lemb-b"><div class="lemb-t"><b>Lembrete no celular</b><button class="ic-btn mini" data-act="lb-fechar" aria-label="Fechar">×</button></div>${x.pv.avisar ? `<small>O app sugere ${ddmm(sug)} (${est.aviso || 3} dias antes de acabar). Pode escolher outro dia.</small>` : '<small>Escolha o dia e a hora do aviso.</small>'}<small>O lembrete é só deste celular: cada um marca o seu.</small>
           <div class="lemb-c"><div class="f"><label for="lb-data">Dia</label><input type="date" class="txt data" id="lb-data" value="${dv}" min="${h}"></div><div class="f"><label for="lb-hora">Hora</label><input type="time" class="txt data" id="lb-hora" value="${hv}"></div></div>
           <a class="btn amb full lemb-a" data-lbcriar="${esc(x.p.id)}" data-d="${dv}" data-h="${hv}" href="${esc(agUrl(txt, dv, hv, notas))}" ${/Android/i.test(navigator.userAgent) ? 'target="_blank" rel="noopener"' : ''}>Criar lembrete para ${ddmm(dv)} às ${hv}</a></div>`; })()}
       ${movsHtml(x.p.id)}
@@ -1679,7 +1688,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('click', async e => {
   const lk = e.target.closest('a[data-lbcriar]');
-  if (lk) { const id = lk.dataset.lbcriar; est.produtos[id] = { ...(est.produtos[id] || {}), lembrete: { data: lk.dataset.d, hora: lk.dataset.h, em: new Date().toISOString() } }; gravarEst(); lembAberto = null; setTimeout(() => { render(); toast('Lembrete marcado ✓'); }, 600); return; }
+  if (lk) { const id = lk.dataset.lbcriar, L = lembretes(); L[id] = { data: lk.dataset.d, hora: lk.dataset.h, em: new Date().toISOString() }; gravar(K_LEMB, L); lembAberto = null; setTimeout(() => { render(); toast('Lembrete marcado ✓'); }, 600); return; }
   const hv = e.target.closest('tr[data-hvd]'); if (hv) { hvAberto = hvAberto === hv.dataset.hvd ? '' : hv.dataset.hvd; render(); return; }
   const pt = e.target.closest('[data-ponto]');
   if (pt) { pontoSel = pontoSel === pt.dataset.ponto ? null : pt.dataset.ponto; render(); return; }
