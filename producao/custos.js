@@ -43,6 +43,11 @@ export async function lerPrecos(arq) {
 export function calcCustos({ tab, M, precos, de, ate, hoje, sobras, lotesSob, movs, kgDe, leite }) {
   tab = { ...tab, lotes: tab.lotes.filter(l => !(l.recria && !l.kgCab)) }; // novilhas e secas: só quando o Paulo passar os kg por cabeça
   const pr = (precos && precos.itens) || {}, dias = [];
+  // preço das cargas que chegaram (R$/kg), por produto e por dia: vale a partir do dia que chegou
+  const cargas = {};
+  for (const m of movs || []) if (m && m.tipo === 'entrada' && m.preco && m.preco.rsKg > 0) (cargas[m.prod] = cargas[m.prod] || []).push([m.data, m.preco.rsKg, m.em || '']);
+  for (const k in cargas) cargas[k].sort((a, b) => (a[0] + a[2] < b[0] + b[2] ? -1 : 1));
+  const precoDia = (id, d) => { const l = cargas[id]; if (l) for (let i = l.length - 1; i >= 0; i--) if (l[i][0] <= d) return l[i][1]; return pr[id]; };
   for (let d = de; d <= ate; d = maisDias(d, 1)) dias.push(d);
   const porLote = tab.lotes.map(l => ({ l, nome: nomeLote(l), rs: 0, kg: 0, vacasDia: 0, diasCom: 0, estimados: 0 }));
   const porProd = {}, semPreco = new Set();
@@ -58,7 +63,7 @@ export function calcCustos({ tab, M, precos, de, ate, hoje, sobras, lotesSob, mo
         if (!(q > 0)) continue;
         kg += q; // a água entra nos quilos (como na planilha do Paulo: custo/kg da matéria natural), sem custo
         if (id === 'agua') continue;
-        const p = pr[id];
+        const p = precoDia(id, d);
         const o = (porProd[id] = porProd[id] || { id, kg: 0, rs: 0, nome: (precos && precos.nomes && precos.nomes[id]) || id });
         o.kg += q;
         if (p == null) { semPreco.add(id); continue; }
@@ -133,7 +138,7 @@ export async function pdfCustos(C, app) {
   tabela('Por lote', ['Lote', 'Vacas (média)', 'R$/vaca/dia', 'R$/kg', 'Total'], [60, 30, 30, 24, 38],
     C.porLote.filter(x => x.diasCom).map(x => [x.nome + (x.estimados ? ' *' : ''), x.vacasMed != null ? Math.round(x.vacasMed) : '-', R(x.rsVaca), R(x.rsKg), R(x.rs)]));
   tabela('Por ingrediente', ['Ingrediente', 'Quilos', 'R$/kg', 'Total', '% do custo'], [60, 32, 24, 38, 28],
-    C.porProd.map(o => [o.nome, kg(o.kg), C.precos && C.precos.itens[o.id] != null ? R(C.precos.itens[o.id]) : 'sem preço', R(o.rs), C.total ? (o.rs / C.total * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '-']));
+    C.porProd.map(o => [o.nome, kg(o.kg), o.kg > 0 && o.rs > 0 ? R(o.rs / o.kg) : C.precos && C.precos.itens[o.id] != null ? R(C.precos.itens[o.id]) : 'sem preço', R(o.rs), C.total ? (o.rs / C.total * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '-']));
   tabela('Perdas e saídas fora do trato', ['O quê', 'Quilos', 'Valor'], [90, 40, 52], [
     ['Sobras de cocho', kg(C.sobraKg), R(C.sobraRs)], ['Estragou', kg(C.baixas.estragou.kg), R(C.baixas.estragou.rs)],
     ['Foi para as bezerras', kg(C.baixas.bezerras.kg), R(C.baixas.bezerras.rs)], ['Outros motivos', kg(C.baixas.outro.kg), R(C.baixas.outro.rs)]].filter((x, i) => i === 0 || x[1] !== '0 kg'));
