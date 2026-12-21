@@ -1318,7 +1318,7 @@ function telaEstoque() {
   const S = situacao().sort((a, b) => ORDEM[a.pv.estado] - ORDEM[b.pv.estado] || (a.pv.dias ?? 1e9) - (b.pv.dias ?? 1e9) || a.p.nome.localeCompare(b.p.nome));
   const M = motorEst(), h = hoje(), dh = M.dia(h), av = est.aviso || 3, temAlgum = S.some(x => x.sd);
   const al = S.filter(x => x.pv.estado === 'pedir' || x.pv.estado === 'acabou');
-  const fonte = x => x.conf ? `${x.conf} de ${x.n} ${x.n === 1 ? 'trato lançado' : 'tratos lançados'}` : 'ainda não lançado (não desconta)';
+  const fonte = x => x.conf ? `${x.conf} de ${x.n} ${x.n === 1 ? 'trato lançado' : 'tratos lançados'}${x.cada && x.cada.length > 1 ? ` (${x.cada.join(' + ')})` : ''}` : 'ainda não lançado (não desconta)';
   return `
   ${eq ? eqHtml() : ''}
   ${est.movs.some(m => m.semPeso) ? `<div class="aviso"><b>Saída sem peso:</b> ${est.movs.filter(m => m.semPeso).map(m => `${esc(qtdTxt(m).replace(' (sem peso)', ''))} de ${esc(m.prodNome || m.prod)}${m.por ? ` (${esc(m.por)})` : ''}`).join(', ')}. Cadastre quantos kg tem cada bola/saco desse produto (toque no produto → Contar) para a baixa entrar no estoque.</div>` : ''}
@@ -1349,8 +1349,8 @@ function telaEstoque() {
     <div class="row" style="margin-top:12px"><button class="btn pri" data-act="est-todos">Contar todos</button><button class="btn lin" data-act="est-novo">Outro produto</button></div>
   </section>
   <section class="card">${tit('rebanho', 'Trato lançado hoje')}
-    <table class="tab"><thead><tr><th>Lote da dieta</th><th>Vacas</th><th>Tratadores</th></tr></thead><tbody>
-    ${dh.lotes.map(x => `<tr><td>${esc(nomeLote(x.l))}</td><td class="b">${x.conf ? x.v : '—'}</td><td style="font-size:12.5px;color:var(--ink-2)">${fonte(x)}</td></tr>`).join('')}</tbody></table>
+    <table class="tab"><thead><tr><th>Lote da dieta</th><th>Vacas (soma dos tratos)</th><th>Tratadores</th></tr></thead><tbody>
+    ${dh.lotes.map(x => `<tr><td>${esc(nomeLote(x.l))}</td><td class="b">${x.conf ? x.tot : '—'}</td><td style="font-size:12.5px;color:var(--ink-2)">${fonte(x)}</td></tr>`).join('')}</tbody></table>
     <p class="dica">O estoque desconta <b>só o que os tratadores lançam</b> no app do trato: cada trato salvo (nº de vacas × dieta) sai do estoque na hora. Lote sem trato lançado não desconta. Se esqueceram de lançar, anote em <b>Sobras → Tratos do dia</b>.</p>
   </section>
   <section class="card">${tit('ocorr', 'Avisar quando faltar')}

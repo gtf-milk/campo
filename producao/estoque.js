@@ -49,7 +49,7 @@ export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = ''
   // vacas de um lote da dieta no dia d + se veio de registro daquele dia
   function vacasLote(l, d) {
     const c = confirmados(d, l.aba);
-    if (c.length) return { v: c[c.length - 1].vacas, reg: true, conf: c.length, n: Math.max(1, Math.round(+l.tratos || 1)) }; // nº de tratos/dia da planilha do Paulo
+    if (c.length) return { v: c[c.length - 1].vacas, tot: c.reduce((t, x) => t + (+x.vacas || 0), 0), cada: c.map(x => +x.vacas || 0), reg: true, conf: c.length, n: Math.max(1, Math.round(+l.tratos || 1)) }; // nº de tratos/dia da planilha do Paulo
     const ks = mapa[l.aba];
     if (ks.length) {
       const vs = ks.map(k => ultimo(k, d));
