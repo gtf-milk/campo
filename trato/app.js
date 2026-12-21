@@ -123,20 +123,30 @@ const K_EQ = 'tr.equipe.v1', K_EQN = 'tr.equipe.nomes.v1';
 const equipeHoje = () => { const e = ler(K_EQ, null); return e && e.dia === hoje() && Array.isArray(e.nomes) && e.nomes.length ? e.nomes : null; };
 let eqF = null, eqTrocar = false; // escolhendo os tratadores do dia: { sel: [], outro: false, txt: '' }
 const eqNomes = t => (t && Array.isArray(t.equipe) && t.equipe.length ? t.equipe.join(', ') : (t && t.tratador) || '');
-function nomesConhecidos() { // quem já tratou (de todos os celulares) + nomes digitados neste celular
+const TRATADORES_FIXOS = ['Lucas', 'Luan', 'Otávio']; // os tratadores da fazenda: sempre aparecem para marcar
+const semAc = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function preMarcados() { // os 3 tratadores já vêm marcados (quem não veio, desmarca); o tratador que entrou vem com o nome dele
+  const eu = cfg && cfg.nome ? cfg.nome.trim() : '', pri = semAc(eu).split(/\s+/)[0];
+  const fixos = TRATADORES_FIXOS.filter(n => semAc(n) !== pri && semAc(n) !== semAc(eu));
+  return [...(eu && conta.papel === 'tratador' ? [eu] : []), ...fixos];
+}
+function nomesConhecidos() { // eu + os tratadores fixos + quem já tratou (de todos os celulares) + nomes digitados neste celular
   const s = new Set(), add = x => { const t = String(x || '').trim(); if (t && !/^l[íi]der$/i.test(t)) s.add(t); };
   for (const n of ler(K_EQN, [])) add(n);
   for (const t of Object.values(todosTratos())) { add(t.tratador); for (const n of t.equipe || []) add(n); }
   const eu = cfg && cfg.nome ? cfg.nome.trim() : '';
-  return [...(eu ? [eu] : []), ...[...s].filter(n => n !== eu).sort((a, b) => a.localeCompare(b, 'pt'))];
+  const pri = semAc(eu).split(/\s+/)[0];                  // "Lucas Silva" entrou: não repete o "Lucas"
+  const fixos = TRATADORES_FIXOS.filter(n => semAc(n) !== pri && semAc(n) !== semAc(eu));
+  const outros = [...s].filter(n => n !== eu && !fixos.some(f => semAc(f) === semAc(n))).sort((a, b) => a.localeCompare(b, 'pt'));
+  return [...(eu ? [eu] : []), ...fixos, ...outros];
 }
 function telaEquipe() {
-  const ja = equipeHoje(), f = eqF || (eqF = { sel: ja ? [...ja] : cfg && cfg.nome ? [cfg.nome.trim()] : [], outro: false, txt: '' });
+  const ja = equipeHoje(), f = eqF || (eqF = { sel: ja ? [...ja] : preMarcados(), outro: false, txt: '' });
   const nomes = [...new Set([...nomesConhecidos(), ...f.sel])];
   return `
   ${faixaDia()}
   <section class="card">${tit('pessoa', 'Quem está no trato hoje?')}
-    <p class="dica" style="margin:0 0 10px">Marque todos os tratadores de hoje. Depois escolha o lote e comece o trato.</p>
+    <p class="dica" style="margin:0 0 10px">Já vêm marcados os 3. Toque em quem <b>não</b> está no trato hoje para desmarcar. Depois escolha o lote e comece o trato.</p>
     <div class="chips">${nomes.map(n => `<button class="chip" data-eq="${esc(n)}" aria-pressed="${f.sel.includes(n)}">${esc(n)}</button>`).join('')}<button class="chip" data-eqoutro="1" aria-pressed="${f.outro}">Outro</button></div>
     ${f.outro ? `<div class="f" style="margin-top:12px"><label for="eq-outro">Outro: qual o nome?</label><input class="txt" id="eq-outro" maxlength="80" autocomplete="off" value="${esc(f.txt)}" placeholder="Ex.: João (se for mais de um: João, Pedro)"></div>` : ''}
     ${ja ? `<div class="row" style="margin-top:14px"><button class="btn lin" data-act="eq-voltar">Voltar</button><button class="btn pri" data-act="eq-ok">Confirmar</button></div>`
