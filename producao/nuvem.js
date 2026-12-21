@@ -149,14 +149,16 @@ export function nuvemIniciar(mudou, estadoMudou) {
   aoMudar = mudou; aoEstado = estadoMudou;
   if (ler(K_ON, false)) carregarFB().catch(e => { console.warn(e); status('erro', { erro: 'sem-internet' }); });
 }
+// usuário curto ("ana") vira gtfmilk.campo+ana@gmail.com, igual no GTF Milk e no app do trato
+export const emailDe = e => { const t = String(e || '').trim().toLowerCase(); if (!t || t.includes('@')) return t; const a = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9._-]+/g, ''); return a ? `gtfmilk.campo+${a}@gmail.com` : t; };
 export async function entrar(email, senha) {
   await carregarFB();
   status('entrando');
-  try { await FB.signInWithEmailAndPassword(auth, email.trim(), senha); }
+  try { await FB.signInWithEmailAndPassword(auth, emailDe(email), senha); }
   catch (e) { const c = (e && e.code) || ''; status('desligado', { erro: c }); throw e; }
 }
 export async function sair() { if (!FB) return; if (parar) { parar(); parar = null; } if (pararCampo) { pararCampo(); pararCampo = null; } gravarLocal(K_ON, false); await FB.signOut(auth); sombra = {}; salvarSombra(); status('desligado', { email: '' }); }
-export async function esqueci(email) { await carregarFB(); await FB.sendPasswordResetEmail(auth, email.trim()); }
+export async function esqueci(email) { await carregarFB(); await FB.sendPasswordResetEmail(auth, emailDe(email)); }
 
 // celular → banco: só o que mudou desde a última vez
 export function nuvemEnviar(k, v) {

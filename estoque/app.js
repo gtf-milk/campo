@@ -1463,7 +1463,7 @@ function telaConta() {
   if (e === 'desligado' || e === 'saiu' || e === 'entrando') return `
   <section class="card">${tit('nuvem', 'Entrar com a conta do GTF Milk')}
     <p class="dica" style="margin:0 0 12px">Com o login, a produção, as sobras, o estoque e os relatórios ficam no <b>banco da fazenda</b>: iguais para você, a Ana, o Fahdo e quem tiver acesso no GTF Milk. Sem login, ficam só neste celular.</p>
-    <div class="f"><label for="ct-email">E-mail</label><input class="txt" id="ct-email" type="email" inputmode="email" autocapitalize="none" autocomplete="email" value="${esc(ct.email)}"></div>
+    <div class="f"><label for="ct-email">Usuário ou e-mail do GTF Milk</label><input class="txt" id="ct-email" type="text" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="ex.: ana" value="${esc(ct.email)}"></div>
     <div class="f" style="margin-top:10px"><label for="ct-senha">Senha do GTF Milk</label><input class="txt" id="ct-senha" type="password" autocomplete="current-password"></div>
     ${ct.msg ? `<p class="dica" style="color:var(--danger);font-weight:700">${esc(ct.msg)}</p>` : ''}
     <button class="btn pri full grande-b" style="margin-top:12px" data-act="ct-entrar" ${e === 'entrando' ? 'disabled' : ''}>${e === 'entrando' ? 'Entrando…' : 'Entrar'}</button>
