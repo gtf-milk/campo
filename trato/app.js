@@ -118,10 +118,38 @@ function estadoTrato(l) {
 }
 const diaHoje = () => { const d = new Date(); return `${SEMANA_L[d.getDay()]}, ${d.getDate()} de ${MESES[d.getMonth()]}`; };
 const faixaDia = () => `<p class="tr-dia">${ic('calendario')}<span>Hoje · <b>${diaHoje()}</b></span></p>`;
+// ---------- tratadores do dia: a primeira coisa do dia, antes de escolher o lote e começar a dieta ----------
+const K_EQ = 'tr.equipe.v1', K_EQN = 'tr.equipe.nomes.v1';
+const equipeHoje = () => { const e = ler(K_EQ, null); return e && e.dia === hoje() && Array.isArray(e.nomes) && e.nomes.length ? e.nomes : null; };
+let eqF = null, eqTrocar = false; // escolhendo os tratadores do dia: { sel: [], outro: false, txt: '' }
+const eqNomes = t => (t && Array.isArray(t.equipe) && t.equipe.length ? t.equipe.join(', ') : (t && t.tratador) || '');
+function nomesConhecidos() { // quem já tratou (de todos os celulares) + nomes digitados neste celular
+  const s = new Set(), add = x => { const t = String(x || '').trim(); if (t && !/^l[íi]der$/i.test(t)) s.add(t); };
+  for (const n of ler(K_EQN, [])) add(n);
+  for (const t of Object.values(todosTratos())) { add(t.tratador); for (const n of t.equipe || []) add(n); }
+  const eu = cfg && cfg.nome ? cfg.nome.trim() : '';
+  return [...(eu ? [eu] : []), ...[...s].filter(n => n !== eu).sort((a, b) => a.localeCompare(b, 'pt'))];
+}
+function telaEquipe() {
+  const ja = equipeHoje(), f = eqF || (eqF = { sel: ja ? [...ja] : cfg && cfg.nome ? [cfg.nome.trim()] : [], outro: false, txt: '' });
+  const nomes = [...new Set([...nomesConhecidos(), ...f.sel])];
+  return `
+  ${faixaDia()}
+  <section class="card">${tit('pessoa', 'Quem está no trato hoje?')}
+    <p class="dica" style="margin:0 0 10px">Marque todos os tratadores de hoje. Depois escolha o lote e comece o trato.</p>
+    <div class="chips">${nomes.map(n => `<button class="chip" data-eq="${esc(n)}" aria-pressed="${f.sel.includes(n)}">${esc(n)}</button>`).join('')}<button class="chip" data-eqoutro="1" aria-pressed="${f.outro}">Outro</button></div>
+    ${f.outro ? `<div class="f" style="margin-top:12px"><label for="eq-outro">Outro: qual o nome?</label><input class="txt" id="eq-outro" maxlength="80" autocomplete="off" value="${esc(f.txt)}" placeholder="Ex.: João (se for mais de um: João, Pedro)"></div>` : ''}
+    ${ja ? `<div class="row" style="margin-top:14px"><button class="btn lin" data-act="eq-voltar">Voltar</button><button class="btn pri" data-act="eq-ok">Confirmar</button></div>`
+      : `<button class="btn pri full grande-b" style="margin-top:14px" data-act="eq-ok">Confirmar tratadores de hoje</button>`}
+  </section>
+  ${cartaoEnvio()}`;
+}
+const faixaEquipe = () => { const e = equipeHoje(); return e ? `<div class="tr-lote-sel"><span><small>Tratadores de hoje</small><b>${esc(e.join(', '))}</b></span><button class="btn lin" data-act="eq-trocar">Trocar</button></div>` : ''; };
 function telaEscolherLote(tab) {
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
   return `
   ${faixaDia()}
+  ${faixaEquipe()}
   <p class="mut" style="margin:0 0 10px">Dieta${dt ? ` de <b>${dt}</b>` : ''} · ${esc(tab.arquivo || 'arraçoamento')}</p>
   <section class="card">${tit('cocho', 'Qual lote você vai tratar?')}
     <p class="dica" style="margin:0 0 10px">Toque no lote. Depois conte as vacas e salve.</p>
@@ -216,6 +244,7 @@ function dietaTrato(l, t, N) { // tabela do trato salvo (abre só quando o trata
 let trVer = null; // trato salvo com a dieta aberta
 function telaTrato() {
   const tab = tabelaTrato();
+  if (!equipeHoje() || eqTrocar) return telaEquipe();
   if (loteSel == null || !tab.lotes[loteSel]) return telaEscolherLote(tab);
   const li = loteSel, l = tab.lotes[li];
   const { N, slots, ultimo, prox } = estadoTrato(l);
@@ -227,7 +256,7 @@ function telaTrato() {
   const verT = trVer && slots.some(x => x.t && x.t.id === trVer) && !digitando && !alt && !canc ? trVer : null;
   const lista = `<section class="card">${tit('cocho', N > 1 ? `Tratos de hoje · ${N} por dia` : 'Trato de hoje')}
     <ul class="tr-slots">${slots.map(x => x.t
-      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> ${UN(l)} · ${hhmm(x.t.em)}${meu(x.t) ? '' : ` · ${esc(x.t.tratador || '')}`}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}${x.t.obs ? `<small class="tr-obs">Obs.: ${esc(x.t.obs)}</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button>${meu(x.t) ? `<span class="tr-bts"><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button><button class="hoje-btn" data-act="obs-abrir" data-id="${x.t.id}">${x.t.obs ? 'Obs.' : '+ Obs.'}</button></span>` : ''}</li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
+      ? `<li class="ok ${verT === x.t.id ? 'aberto' : ''}"><button class="tr-ver" data-act="tr-ver" data-id="${x.t.id}" aria-expanded="${verT === x.t.id}"><b>${turnoNome(x.k, N)}</b><span>✓ <b>${x.t.vacas}</b> ${UN(l)} · ${hhmm(x.t.em)}${x.t.equipe && x.t.equipe.length ? '' : meu(x.t) ? '' : ` · ${esc(x.t.tratador || '')}`}${(x.t.alteracoes || []).length ? ` <small>alterado (era ${x.t.alteracoes[0].antes})</small>` : ''}${x.t.equipe && x.t.equipe.length ? `<small class="tr-obs">Tratadores: ${esc(x.t.equipe.join(', '))}</small>` : ''}${x.t.obs ? `<small class="tr-obs">Obs.: ${esc(x.t.obs)}</small>` : ''}</span><i>${verT === x.t.id ? 'Fechar dieta ▴' : 'Ver dieta ▾'}</i></button>${meu(x.t) ? `<span class="tr-bts"><button class="hoje-btn" data-act="tr-alterar" data-id="${x.t.id}">Alterar</button><button class="hoje-btn" data-act="obs-abrir" data-id="${x.t.id}">${x.t.obs ? 'Obs.' : '+ Obs.'}</button></span>` : ''}</li>${verT === x.t.id ? `<li class="tr-dieta">${dietaTrato(l, x.t, N)}</li>` : ''}`
       : `<li class="${digitando && prox.k === x.k ? 'agora' : ''}"><b>${turnoNome(x.k, N)}</b><span class="falta">${digitando && prox.k === x.k ? 'contando agora' : 'ainda não'}</span></li>`).join('')}</ul>
     ${ultimo && !verT && !digitando && !alt && !canc ? `<p class="dica" style="margin:10px 0 0">Toque no trato salvo para abrir a dieta.</p>` : ''}
     ${!digitando && !alt && !canc && prox && ultimo ? `<button class="btn pri full grande-b" style="margin-top:12px" data-act="tr-proximo">${fazerTxt(prox.k, N)}</button>` : ''}
@@ -523,6 +552,7 @@ document.addEventListener('input', e => {
   if (bx.f && t.id === 'bx-prod') { bx.f.prodTxt = t.value; return; }
   if (bx.f && t.id === 'bx-un') { bx.f.un.nome = t.value; return; }
   if (t.id === 'tr-obs' && obsF) { obsF.txt = t.value; return; }
+  if (t.id === 'eq-outro' && eqF) { eqF.txt = t.value; return; }
   if (t.id === 'tr-vacas') { t.value = t.value.replace(/\D/g, '').slice(0, 3); trForm.v = t.value; return; }
   if (t.id === 'tr-alt' && trAlt) { t.value = t.value.replace(/\D/g, '').slice(0, 3); trAlt.v = t.value; return; }
   if (t.id === 't-tratos-n') {
@@ -565,6 +595,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (b.closest('nav') && d.v) { view = d.v; gravar(K_VIEW, view); if (view === 'sobras') sb.form = null; render(); scrollTo(0, 0); return; }
+  if (d.eq != null && eqF) { const i = eqF.sel.indexOf(d.eq); if (i >= 0) eqF.sel.splice(i, 1); else eqF.sel.push(d.eq); render(); return; }
+  if (d.eqoutro != null && eqF) { eqF.outro = !eqF.outro; render(); if (eqF.outro) setTimeout(() => $('#eq-outro')?.focus(), 40); return; }
   if (d.obs != null && obsF) { const i = obsF.sel.indexOf(d.obs); if (i >= 0) obsF.sel.splice(i, 1); else obsF.sel.push(d.obs); render(); if (d.obs === 'outro' && i < 0) setTimeout(() => $('#tr-obs')?.focus(), 40); return; }
   if (d.bxm != null || d.bxp != null || d.bxu != null) { const f = bx.f; if (d.bxm != null) f.motivo = d.bxm; if (d.bxp != null) { f.prod = d.bxp; f.un = { t: unPadrao(d.bxp) }; } if (d.bxu != null) f.un = { t: d.bxu }; render(); const alvo = d.bxm === 'outro' ? '#bx-mot' : d.bxp === 'outro' ? '#bx-prod' : d.bxu === 'outro' ? '#bx-un' : null; if (alvo) setTimeout(() => $(alvo)?.focus(), 40); return; }
   if (d.lote != null && d.lote !== '') { trVer = null; obsF = null; loteSel = +d.lote; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); setTimeout(() => $('#tr-vacas')?.focus(), 60); return; }
@@ -576,6 +608,18 @@ document.addEventListener('click', async e => {
     setTratos(l, { n: +d.ttr, outro: false }); render(); return;
   }
   switch (d.act) {
+    case 'eq-ok': {
+      const f = eqF || { sel: [], outro: false, txt: '' };
+      const extra = f.outro ? f.txt.split(/,|;|\/|\s+e\s+/i).map(x => x.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean) : [];
+      if (f.outro && !extra.length) { toast('Escreva o nome no "Outro".'); $('#eq-outro')?.focus(); return; }
+      const nomes = [...new Set([...f.sel, ...extra])];
+      if (!nomes.length) { toast('Marque quem está no trato hoje.'); return; }
+      gravar(K_EQ, { dia: hoje(), nomes, em: new Date().toISOString() });
+      if (extra.length) gravar(K_EQN, [...new Set([...ler(K_EQN, []), ...extra])].slice(-40));
+      eqF = null; eqTrocar = false; render(); scrollTo(0, 0); toast('Tratadores de hoje: ' + nomes.join(', ')); return;
+    }
+    case 'eq-trocar': eqF = null; eqTrocar = true; loteSel = null; trVer = null; obsF = null; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return;
+    case 'eq-voltar': eqF = null; eqTrocar = false; render(); scrollTo(0, 0); return;
     case 'hv-ir': view = 'historico'; gravar(K_VIEW, view); render(); scrollTo(0, 0); return;
     case 'hv-mais': hvDias = Math.min(60, hvDias + 15); render(); return;
     case 'aj': view = 'conta'; sairConf = false; render(); scrollTo(0, 0); return;
@@ -655,7 +699,7 @@ document.addEventListener('click', async e => {
       if (!vacas || !e.prox) { trForm = { k: null, v: '', conf: false }; render(); return; }
       const itens = trItens(l, vacas, nT), turno = turnoNome(e.prox.k, nT);
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), em = new Date().toISOString();
-      tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: e.prox.k, turno, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, dieta: tabelaTrato().data };
+      tratosReg[id] = { id, dia: hoje(), em, aba: l.aba, lote: nomeLote(l), vacas, n: nT, ordem: e.prox.k, turno, itens, total: Math.round(itens.reduce((t, i) => t + i.kg, 0) * 100) / 100, tratador: cfg.nome, equipe: equipeHoje() || [cfg.nome], dieta: tabelaTrato().data };
       const ob = obsF && obsF.id == null ? obsTexto(obsF) : ''; if (ob) { tratosReg[id].obs = ob; tratosReg[id].obsEm = em; }
       if (!gravar(K_TRREG, tratosReg)) { delete tratosReg[id]; toast('NÃO SALVOU: o celular está sem espaço.'); return; }
       obsF = null;
