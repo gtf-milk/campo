@@ -10,48 +10,108 @@ body{margin:0;padding:28px 22px;font-family:-apple-system,system-ui,sans-serif;b
 h1{font-size:15px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;opacity:.75;margin:0 0 14px}
 .c{background:#fff;color:#1E3A2B;border-radius:16px;padding:18px;margin-bottom:18px}
 .c b{display:block;font-size:19px;line-height:1.3;overflow-wrap:anywhere}
-.c span{display:block;margin-top:6px;font-size:15px;color:#4a5a50}
-button{display:block;width:100%;border:0;border-radius:14px;padding:17px;font-size:17px;font-weight:700;background:#E3B23C;color:#1E3A2B}
+.c span{display:block;margin-top:6px;font-size:15px;color:#4a5a50;white-space:pre-line}
+button,a.bt{display:block;box-sizing:border-box;width:100%;border:0;border-radius:14px;padding:17px;font-size:17px;font-weight:700;background:#E3B23C;color:#1E3A2B;text-align:center;text-decoration:none;font-family:inherit}
 button:disabled{opacity:.6}
 p{font-size:15px;line-height:1.45;opacity:.9}
 .ok{background:rgb(255 255 255 / .1);border-radius:12px;padding:12px 14px;font-size:14px}
+.alerta{background:#E3B23C;color:#1E3A2B;font-weight:700;opacity:1}
 .sec{background:transparent;color:#fff;border:1.5px solid rgb(255 255 255 / .45);margin-top:12px;font-weight:600}
-.done{display:none}
-body.fim .passo{display:none} body.fim .done{display:block}
+.peq{background:transparent;color:#fff;opacity:.8;font-size:15px;font-weight:600;text-decoration:underline;padding:12px;margin-top:6px}
+[hidden]{display:none!important}
 .chk{width:64px;height:64px;border-radius:50%;background:#4CAF6E;display:grid;place-items:center;margin:6px 0 14px}
+.chk.x{background:#C0392B}
 .chk svg{width:36px;height:36px}
 h2{font-size:24px;margin:0 0 8px}
-.volta{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 6px) 14px 8px;background:#E3B23C;color:#1E3A2B;font-size:15px;font-weight:700;display:none}
-body.fim .volta{display:block}
-body.fim{padding-top:64px}
+ol{padding-left:22px;margin:8px 0 16px}
+ol li{font-size:15px;line-height:1.45;margin-bottom:8px}
+.volta{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 6px) 14px 8px;background:#E3B23C;color:#1E3A2B;font-size:15px;font-weight:700}
+body.topo{padding-top:64px}
 </style>
 </head>
 <body>
 <h1>Caderno de campo · GTF Milk</h1>
 <div class="c"><b id="t">…</b><span id="q"></span></div>
-<div class="volta">↖ Para voltar ao app, toque em <u>◀ GTF Campo</u> aqui em cima</div>
-<div class="passo">
+<div class="volta" id="volta" hidden>↖ Para voltar ao app, toque em <u>◀ GTF Campo</u> aqui em cima</div>
+
+<!-- iPhone com o atalho GTF Lembrete: salva direto, sem a tela do evento -->
+<div id="p-at" hidden>
+<button id="go-at">Salvar o lembrete na agenda</button>
+<p>O iPhone pergunta se pode abrir o <b>Atalhos</b>: toque em <b>Abrir</b>. O lembrete é salvo sozinho e você volta para esta página.</p>
+<button class="peq" id="at-ics">Salvar pelo jeito antigo</button>
+</div>
+
+<!-- iPhone sem o atalho: instalar uma vez -->
+<div id="p-inst" hidden>
+<p class="ok"><b>Primeira vez neste iPhone:</b> instale o atalho <b>GTF Lembrete</b>. É uma vez só; depois o lembrete entra direto na agenda, sem aquela tela do ✓.</p>
+<ol>
+<li>Toque em <b>Baixar o atalho</b> e depois em <b>Baixar</b>.</li>
+<li>Abra o arquivo baixado (a setinha ⬇ ao lado do endereço, ou o app <b>Arquivos</b> › Transferências).</li>
+<li>Toque em <b>Adicionar Atalho</b>. Não mude o nome.</li>
+<li>Volte aqui e toque em <b>Já instalei</b>.</li>
+</ol>
+<a class="bt" id="baixar" href="GTF%20Lembrete.shortcut">Baixar o atalho</a>
+<button class="sec" id="ja">Já instalei</button>
+<button class="peq" id="inst-ics">Agora não: usar o jeito antigo</button>
+</div>
+
+<!-- jeito antigo: arquivo de agenda, com a tela do evento do iPhone -->
+<div id="p-ics" hidden>
 <button id="go" disabled>Preparando…</button>
-<p>Na próxima tela, toque em <b>Adicionar ao Calendário</b>, lá <b>embaixo</b>.</p>
-<p class="ok" style="background:#E3B23C;color:#1E3A2B;font-weight:700">Não toque no ✓ azul de cima: ele só fecha a tela e o aviso não fica salvo.</p>
+<p id="ics-ios">Na próxima tela, toque em <b>Adicionar ao Calendário</b>, lá <b>embaixo</b>.</p>
+<p class="ok alerta" id="ics-ios2">Não toque no ✓ azul de cima: ele só fecha a tela e o aviso não fica salvo.</p>
 <p class="ok" id="off"></p>
 </div>
-<div class="done">
+
+<!-- depois da tela do evento (jeito antigo) -->
+<div id="d-ics" hidden>
 <div class="chk"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
 <h2>Tocou em Adicionar ao Calendário?</h2>
 <p>Se tocou em <b>Adicionar ao Calendário</b> (embaixo), o aviso está salvo no Calendário do iPhone e vai tocar na hora certa.</p>
 <p>Se tocou no <b>✓ azul</b> ou fechou a tela, ele <b>não foi salvo</b>: toque em <b>Tentar de novo</b>.</p>
-<button id="ver">Conferir no Calendário</button>
+<button class="ver">Conferir no Calendário</button>
 <button class="sec" id="de-novo">Tentar de novo</button>
 <p>Para voltar ao Caderno de campo, toque em <b>◀ GTF Campo</b>, no canto de cima à esquerda da tela.</p>
 </div>
+
+<!-- voltou do atalho: salvo -->
+<div id="d-at" hidden>
+<div class="chk"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+<h2>Lembrete salvo na agenda</h2>
+<p id="at-quando"></p>
+<button class="ver">Conferir no Calendário</button>
+<p>Pode fechar esta página e voltar ao app.</p>
+</div>
+
+<!-- voltou do atalho: não salvou -->
+<div id="d-err" hidden>
+<div class="chk x"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+<h2 id="err-tit">O lembrete não foi salvo</h2>
+<p id="err-msg"></p>
+<button id="err-de-novo">Tentar de novo</button>
+<button class="sec" id="err-ics">Salvar pelo jeito antigo</button>
+<button class="peq" id="err-inst">O atalho não está no iPhone: instalar</button>
+</div>
+
 <script src="ics.js"></script>
 <script>
-const sp = new URLSearchParams(location.hash.slice(1)), $ = id => document.getElementById(id), btn = $('go');
+const $ = id => document.getElementById(id);
+const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const K_AT = 'gtf.atalho.v1', K_PEND = 'gtf.ev.pend.v1', NOME_AT = 'GTF Lembrete';
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ret = new URLSearchParams(location.search).get('r');   // volta do atalho: ok | erro | cancel
+let sp = new URLSearchParams(location.hash.slice(1));
+if (ret && !location.hash) { try { sp = new URLSearchParams(JSON.parse(ls.get(K_PEND) || '{}')); } catch (e) {} }
 const P = gtfIcsParams(sp), AV = !P && gtfIcsAvisoParam(sp);
-if (P) { const [y, mo, d] = P.d.split('-'); $('t').textContent = P.t; $('q').textContent = 'Avisar em ' + d + '/' + mo + '/' + y + ' às ' + P.h + (P.n ? '\n' + P.n : ''); $('q').style.whiteSpace = 'pre-line'; }
+const dm = (d, h) => { const [y, mo, dd] = d.split('-'); return dd + '/' + mo + '/' + y + ' às ' + h; };
+if (P) { $('t').textContent = P.t; $('q').textContent = 'Avisar em ' + dm(P.d, P.h) + (P.n ? '\n' + P.n : ''); }
 else if (AV) { $('t').textContent = 'Aviso diário: ver os lembretes'; $('q').textContent = 'Todo dia às ' + AV; }
 else { $('t').textContent = 'Nada para pôr no Calendário'; $('q').textContent = 'Volte ao app e toque de novo no botão do aviso.'; }
+
+const TELAS = ['p-at', 'p-inst', 'p-ics', 'd-ics', 'd-at', 'd-err'];
+function tela(id) { TELAS.forEach(x => { $(x).hidden = x !== id; }); $('volta').hidden = id !== 'd-ics'; document.body.classList.toggle('topo', id === 'd-ics'); scrollTo(0, 0); }
+
+// ---- jeito antigo (.ics): o iPhone mostra a tela do evento; Android/computador baixam o arquivo
 const destino = () => P ? 'lembrete.ics?' + new URLSearchParams(P).toString() : 'aviso.ics?h=' + encodeURIComponent(AV);
 function ativo(r) {
   return new Promise((res, rej) => {
@@ -70,23 +130,57 @@ let pronto = false;
     await ativo(r); pronto = true;
     $('off').textContent = 'Este iPhone já está pronto: da próxima vez funciona mesmo sem internet.';
   } catch (e) { $('off').textContent = ''; }
-  btn.disabled = false; btn.textContent = 'Adicionar ao Calendário do iPhone';
+  $('go').disabled = false; $('go').textContent = 'Adicionar ao Calendário do iPhone';
 })();
-function abrir() {
+function abrirIcs() {
   if (pronto) location.href = destino();
   else location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(P ? gtfIcs(P) : gtfIcsDaily(AV));
-  setTimeout(() => { document.body.classList.add('fim'); scrollTo(0, 0); }, 1200);   // aparece quando a tela da agenda fecha
+  setTimeout(() => tela('d-ics'), 1200);   // aparece quando a tela da agenda fecha
 }
-btn.addEventListener('click', abrir);
-$('de-novo').addEventListener('click', () => { document.body.classList.remove('fim'); abrir(); });
+function jeitoAntigo() { tela('p-ics'); }
+$('go').addEventListener('click', abrirIcs);
+$('de-novo').addEventListener('click', abrirIcs);
+if (!IOS) { $('ics-ios').hidden = true; $('ics-ios2').hidden = true; }
+
+// ---- atalho GTF Lembrete: salva o evento direto no calendário padrão, com aviso na hora
+function fim(d, h, min) {   // d AAAA-MM-DD, h HH:MM → mesmo horário + min minutos (no relógio de Brasília)
+  const [y, mo, dd] = d.split('-').map(Number), [hh, mi] = h.split(':').map(Number), t = new Date(Date.UTC(y, mo - 1, dd, hh, mi + min));
+  return t.toISOString().slice(0, 10) + ' ' + t.toISOString().slice(11, 16);
+}
+function urlAtalho() {
+  const base = location.origin + location.pathname, enc = encodeURIComponent;
+  const dados = JSON.stringify({ t: 'Lembrete: ' + P.t, i: P.d + ' ' + P.h, f: fim(P.d, P.h, 10),
+    n: (P.n ? P.n + '\n\n' : '') + 'Caderno de campo GTF Milk. Depois de fazer, marque como feito no app.' });
+  return 'shortcuts://x-callback-url/run-shortcut?name=' + enc(NOME_AT) + '&input=text&text=' + enc(dados)
+    + '&x-success=' + enc(base + '?r=ok') + '&x-error=' + enc(base + '?r=erro') + '&x-cancel=' + enc(base + '?r=cancel');
+}
+function rodarAtalho() { ls.set(K_PEND, JSON.stringify(P)); location.href = urlAtalho(); }
+$('go-at').addEventListener('click', rodarAtalho);
+$('err-de-novo').addEventListener('click', rodarAtalho);
+[$('at-ics'), $('inst-ics'), $('err-ics')].forEach(b => b.addEventListener('click', jeitoAntigo));
+$('ja').addEventListener('click', () => { ls.set(K_AT, '1'); tela('p-at'); });
+$('err-inst').addEventListener('click', () => tela('p-inst'));
+
 // abre o app Calendário no dia do aviso (o iPhone pergunta se pode abrir)
-$('ver').addEventListener('click', () => {
+document.querySelectorAll('.ver').forEach(b => b.addEventListener('click', () => {
   let y, mo, d, h, mi;
   if (P) { [y, mo, d] = P.d.split('-').map(Number); [h, mi] = P.h.split(':').map(Number); }
   else { const t = new Date(Date.now() - 3 * 3600e3 + 86400e3); y = t.getUTCFullYear(); mo = t.getUTCMonth() + 1; d = t.getUTCDate(); [h, mi] = AV.split(':').map(Number); }
   const seg = Math.round(Date.UTC(y, mo - 1, d, h + 3, mi) / 1000) - 978307200;   // segundos desde 01/01/2001 (padrão da Apple)
   location.href = 'calshow:' + seg;
-});
+}));
+
+// ---- qual tela mostrar
+if (ret && P) {
+  if (ret === 'ok') { $('at-quando').textContent = '“' + P.t + '” vai tocar em ' + dm(P.d, P.h) + '.'; tela('d-at'); }
+  else {
+    const msg = new URLSearchParams(location.search).get('errorMessage') || '';
+    $('err-tit').textContent = ret === 'cancel' ? 'Cancelado: o lembrete não foi salvo' : 'O lembrete não foi salvo';
+    $('err-msg').textContent = msg ? 'O iPhone disse: ' + msg : 'Toque em Tentar de novo. Se continuar, salve pelo jeito antigo.';
+    tela('d-err');
+  }
+} else if (IOS && P) tela(ls.get(K_AT) === '1' ? 'p-at' : 'p-inst');
+else if (P || AV) tela('p-ics');   // aviso diário (repete todo dia) e Android: jeito antigo
 </script>
 </body>
 </html>
