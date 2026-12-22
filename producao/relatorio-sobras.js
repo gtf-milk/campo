@@ -88,8 +88,8 @@ export function calcRel(sobras, lotes, de, ate, faixa, extra = {}) {
   for (const t of Object.values(extra.tratos || {})) {
     if (!t || t.dia < de || t.dia > ate) continue;
     const nomeL = t.lote || t.aba, turno = t.turno || (t.n > 1 ? `${t.ordem}º trato` : 'Trato do dia');
-    for (const a of t.alteracoes || []) mudancas.push({ dia: t.dia, em: a.em, lote: nomeL, turno, tratador: t.tratador || '', txt: `de ${a.antes} para ${a.depois} vacas` });
-    if (t.cancelado) mudancas.push({ dia: t.dia, em: t.cancelado.em, lote: nomeL, turno, tratador: t.tratador || '', txt: `trato de ${t.vacas} vacas cancelado` });
+    for (const a of t.alteracoes || []) mudancas.push({ dia: t.dia, em: a.em, lote: nomeL, turno, tratador: t.tratador || '', txt: `de ${a.antes} para ${a.depois} ${t.un === 'kg' ? 'kg' : 'vacas'}` });
+    if (t.cancelado) mudancas.push({ dia: t.dia, em: t.cancelado.em, lote: nomeL, turno, tratador: t.tratador || '', txt: `trato de ${t.vacas} ${t.un === 'kg' ? 'kg' : 'vacas'} cancelado` });
   }
   mudancas.sort((a, b) => (a.em < b.em ? -1 : 1));
   if (semNada.length) alertas.push({ t: 'falta', txt: `${semNada.length === 1 ? '1 dia' : semNada.length + ' dias'} sem nenhuma sobra anotada (${lista(semNada)}).` });

@@ -325,6 +325,6 @@ export const TRATO_PADRAO = {
  ]
 };
 
-// Novilhas e vacas secas: a dieta vem em % da mistura. Os kg por cabeça só existem quando o Paulo passar
-// quanto cada animal come (kgCab). Até lá kg = 0: registra o nº de animais, não desconta do estoque nem entra nos custos.
+// Novilhas e vacas secas: a dieta vem em % da mistura. O tratador digita o peso cheio do trato e cada ingrediente = peso × %
+// (desconta do estoque pelos kg do trato salvo). kg por cabeça fica 0 porque não há kg/animal; o lote não entra no custo das vacas.
 for (const l of TRATO_PADRAO.lotes) if (l.recria) for (const i of l.itens) i.kg = l.kgCab ? Math.round((i.pct / 100) * l.kgCab * 1000) / 1000 : 0;
