@@ -140,7 +140,7 @@ function preMarcados() { // os 3 tratadores já vêm marcados (quem não veio, d
 function nomesConhecidos() { // eu + os tratadores fixos + quem já tratou (de todos os celulares) + nomes digitados neste celular
   const s = new Set(), add = x => { const t = String(x || '').trim(); if (t && !/^l[íi]der$/i.test(t)) s.add(t); };
   for (const n of ler(K_EQN, [])) add(n);
-  for (const t of Object.values(todosTratos())) { add(t.tratador); for (const n of t.equipe || []) add(n); }
+  for (const t of Object.values(todosTratos())) { if (!(t.equipe || []).length) add(t.tratador); for (const n of t.equipe || []) add(n); }
   const eu = cfg && cfg.nome ? cfg.nome.trim() : '';
   const pri = semAc(eu).split(/\s+/)[0];                  // "Lucas Silva" entrou: não repete o "Lucas"
   const fixos = TRATADORES_FIXOS.filter(n => semAc(n) !== pri && semAc(n) !== semAc(eu));

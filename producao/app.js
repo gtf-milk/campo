@@ -558,8 +558,8 @@ function sbResumoMes(m) {
 function telaSobras() {
   if (!sb.form || sb.dia !== sb.form._dia) { sbAbrir(sb.dia); sb.form._dia = sb.dia; }
   const dt = deIso(sb.dia), eHoje = sb.dia === hoje(), f = sb.form, trava = sb.modo === 'salvo';
-  const trats = [...new Set([...tratadores(), ...Object.values(sobras).flatMap(r => String(r.tratador || '').split('/').map(s => s.trim()).filter(Boolean))])];
-  const sel = String(f.tratador || '').split('/').map(s => s.trim()).filter(Boolean), extras = sel.filter(s => !trats.includes(s));
+  const trats = nomesUnicos([...tratadores(), ...Object.values(sobras).flatMap(r => separaNomes(r.tratador))]);
+  const sel = nomesUnicos(separaNomes(f.tratador)), extras = sel.filter(s => !trats.includes(s));
   const inp = (lt, c, lbl, un) => `<div class="f"><label for="sb-${lt.k}-${c}">${lbl}</label><div class="unid"><input class="num" id="sb-${lt.k}-${c}" data-sb="${lt.k}.${c}" inputmode="decimal" autocomplete="off" value="${esc(((f.lotes[lt.k] || {})[c]) ?? '')}"><span>${un}</span></div></div>`;
   const m = mesDe(sb.dia), res = sbResumoMes(m), temMes = res.some(x => x.nd);
   return `
@@ -624,7 +624,13 @@ function tlSlots(dia) {
     return { l, N, slots: Array.from({ length: N }, (_, i) => ts.filter(t => (t.ordem || 1) === i + 1).sort((a, b) => (a.em < b.em ? -1 : 1)).pop() || null) };
   });
 }
-function tlAbrir(dia) { const v = {}; for (const x of tlSlots(dia)) x.slots.forEach((t, i) => { v[tlK(x.l.aba, i + 1)] = t ? String(t.vacas) : ''; }); tl = { dia, v, quem: '', outro: false, outroTxt: '', conf: false }; }
+// "lucas" e "Lucas" são a mesma pessoa: fica o nome do cadastro, sem repetir
+const semAcN = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const nomeCerto = x => { const t = String(x || '').trim(); return tratadores().find(y => semAcN(y) === semAcN(t)) || (t ? t[0].toUpperCase() + t.slice(1) : ''); };
+const nomesUnicos = a => { const m = new Map(); for (const x of a) { const y = nomeCerto(x); if (y && !m.has(semAcN(y))) m.set(semAcN(y), y); } return [...m.values()]; };
+const separaNomes = x => String(x || '').split(/[\/,]/).map(y => y.trim()).filter(Boolean);
+const tlQuem = () => nomesUnicos([...tl.quem, ...(tl.outro ? separaNomes(tl.outroTxt) : [])]);
+function tlAbrir(dia) { const v = {}; for (const x of tlSlots(dia)) x.slots.forEach((t, i) => { v[tlK(x.l.aba, i + 1)] = t ? String(t.vacas) : ''; }); tl = { dia, v, quem: [], outro: false, outroTxt: '', conf: false }; }
 function tlMudancas() {
   const out = [];
   for (const x of tlSlots(tl.dia)) x.slots.forEach((t, i) => { const nv = tlNum(tl.v[tlK(x.l.aba, i + 1)], x.l), antes = t ? t.vacas : null; if (nv !== antes) out.push({ l: x.l, N: x.N, k: i + 1, t, antes, depois: nv }); });
@@ -639,24 +645,24 @@ function tlHtml() {
     <p class="dica" style="margin:0 0 10px">${resumo || 'Nenhum trato salvo nesse dia.'}</p>
     <button class="btn lin full" data-act="tl-abrir">${resumo ? 'Anotar ou corrigir os tratos deste dia' : 'Anotar os tratos deste dia'}</button></section>`;
   if (tl.conf) {
-    const M = tlMudancas(), quem = tl.outro ? tl.outroTxt.trim() : tl.quem;
+    const M = tlMudancas(), quem = tlQuem().join(', ');
     return `<section class="card conf tl" id="tl">${tit('cocho', `Salvar os tratos de ${dm2}?`)}
       <ul class="conf-l">${M.map(m => `<li><span>${esc(nomeLote(m.l))}${m.N > 1 ? ' · ' + tlTurno(m.k, m.N) : ''}</span><b>${m.t ? (m.depois ? `${nfT(m.antes)} → ${nfT(m.depois)} ${m.l.recria ? 'kg' : 'vacas'}` : `apagar (${nfT(m.antes)} ${unTr(m.t)}: não fez)`) : `${nfT(m.depois)} ${m.l.recria ? 'kg' : 'vacas'}`}</b></li>`).join('')}</ul>
       <p class="dica">${quem ? `Quem tratou: <b>${esc(quem)}</b>. ` : ''}Fica registrado que foi lançado por você${M.some(m => m.t) ? ', e o que mudou fica no histórico (antes → depois)' : ''}. Desconta do estoque e entra no relatório e nos custos.</p>
       <div class="row" style="margin-top:12px"><button class="btn pri" data-act="tl-sim">Sim, salvar</button><button class="btn lin" data-act="tl-nao">Voltar</button></div></section>`;
   }
-  const trats = [...new Set([...tratadores(), ...Object.values(tratosReg).map(t => t.tratador).filter(t => t && !/líder|lider/i.test(t))])];
+  const trats = nomesUnicos([...tratadores(), ...Object.values(tratosReg).flatMap(t => (t.equipe && t.equipe.length ? t.equipe : separaNomes(t.tratador))).filter(t => t && !/líder|lider/i.test(t))]);
   return `<section class="card tl" id="tl">${tit('cocho', `Tratos de ${dm2}`)}
     <p class="dica" style="margin:0 0 12px">Para lançar os tratos de dias que passaram ou corrigir um número. Deixe em branco o trato que não foi feito.</p>
     ${L.map(x => `<div class="tl-l"><b>${esc(nomeLote(x.l))}</b><div class="tl-in">${x.slots.map((t, i) => `<label><span>${x.N > 1 ? tlTurno(i + 1, x.N) : x.l.recria ? 'Peso (kg)' : 'Vacas'}</span><input class="num" data-tl="${esc(tlK(x.l.aba, i + 1))}" inputmode="numeric" pattern="[0-9]*" maxlength="${x.l.recria ? 6 : 3}" autocomplete="off" value="${esc(tl.v[tlK(x.l.aba, i + 1)] || '')}"></label>`).join('')}</div>
       ${x.slots.some(Boolean) ? `<small class="tl-q">${x.slots.map((t, i) => (t ? `${x.N > 1 ? tlTurno(i + 1, x.N) + ': ' : ''}${esc((t.equipe && t.equipe.length ? t.equipe.join(', ') : t.tratador) || '')}${t.lancado ? ' (lançado depois)' : ''}` : '')).filter(Boolean).join(' · ')}</small>` : ''}</div>`).join('')}
-    <p class="mut" style="font-weight:700;margin:14px 0 6px">Quem tratou? <small style="font-weight:600">(se souber)</small></p>
-    <div class="chips">${trats.map(t => `<button class="chip" data-tlq="${esc(t)}" aria-pressed="${!tl.outro && tl.quem === t}">${esc(t)}</button>`).join('')}<button class="chip" data-act="tl-outro" aria-pressed="${tl.outro}">Outro</button></div>
+    <p class="mut" style="font-weight:700;margin:14px 0 6px">Quem tratou? <small style="font-weight:600">(pode marcar mais de um)</small></p>
+    <div class="chips">${trats.map(t => `<button class="chip" data-tlq="${esc(t)}" aria-pressed="${tl.quem.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="tl-outro" aria-pressed="${tl.outro}">Outro</button></div>
     ${tl.outro ? `<div class="f" style="margin-top:10px"><label for="tl-outro">Outro: quem foi?</label><input class="txt" id="tl-outro" value="${esc(tl.outroTxt)}" placeholder="Nome" autocomplete="off"></div>` : ''}
     <div class="row" style="margin-top:14px"><button class="btn pri" data-act="tl-salvar">Salvar tratos de ${dm2}</button><button class="btn lin" data-act="tl-fechar">Fechar</button></div></section>`;
 }
 function tlSalvar() {
-  const agora = new Date().toISOString(), quem = tl.outro ? tl.outroTxt.trim() : tl.quem, mexidos = {};
+  const agora = new Date().toISOString(), nomes = tlQuem(), quem = nomes.join(', '), mexidos = {};
   for (const m of tlMudancas()) {
     if (m.t) {
       const t = tratosReg[m.t.id]; if (!t) continue;
@@ -665,7 +671,7 @@ function tlSalvar() {
       mexidos[t.id] = t;
     } else if (m.depois) {
       const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), itens = tlItens(m.l, m.depois, m.N);
-      mexidos[id] = tratosReg[id] = { id, dia: tl.dia, em: agora, aba: m.l.aba, lote: nomeLote(m.l), vacas: m.depois, ...(m.l.recria ? { un: 'kg' } : {}), n: m.N, ordem: m.k, turno: tlTurno(m.k, m.N), itens, total: Math.round(itens.reduce((s2, i) => s2 + i.kg, 0) * 100) / 100, tratador: quem || 'Lançado pelo líder', lancado: { em: agora }, dieta: tabelaTrato().data };
+      mexidos[id] = tratosReg[id] = { id, dia: tl.dia, em: agora, aba: m.l.aba, lote: nomeLote(m.l), vacas: m.depois, ...(m.l.recria ? { un: 'kg' } : {}), n: m.N, ordem: m.k, turno: tlTurno(m.k, m.N), itens, total: Math.round(itens.reduce((s2, i) => s2 + i.kg, 0) * 100) / 100, tratador: quem || 'Lançado pelo líder', ...(nomes.length ? { equipe: nomes } : {}), lancado: { em: agora }, dieta: tabelaTrato().data };
     }
   }
   if (!gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return false; }
@@ -676,9 +682,9 @@ function tlSalvar() {
   return true;
 }
 function sbClique(b, d) { // devolve true se tratou o clique
-  if (d.tlq != null) { tl.quem = tl.quem === d.tlq && !tl.outro ? '' : d.tlq; tl.outro = false; render(); return true; }
+  if (d.tlq != null) { tl.quem = tl.quem.includes(d.tlq) ? tl.quem.filter(x => x !== d.tlq) : [...tl.quem, d.tlq]; render(); return true; }
   if (d.sbtrat != null) {
-    const sel = String(sb.form.tratador || '').split('/').map(s => s.trim()).filter(Boolean), i = sel.indexOf(d.sbtrat);
+    const sel = nomesUnicos(separaNomes(sb.form.tratador)), i = sel.indexOf(d.sbtrat);
     i < 0 ? sel.push(d.sbtrat) : sel.splice(i, 1); sb.form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); sbRascunho(); return true;
   }
   if (d.sbper) { document.querySelectorAll('#sb-per .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); return true; }
@@ -694,9 +700,9 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'zr-sim': zrZerar(); return true;
     case 'tl-abrir': tlAberto = true; tlAbrir(sb.dia); render(); setTimeout(() => $('#tl input')?.focus(), 60); return true;
     case 'tl-fechar': tlAberto = false; tl = null; render(); return true;
-    case 'tl-outro': tl.outro = !tl.outro; if (tl.outro) tl.quem = ''; render(); if (tl.outro) setTimeout(() => $('#tl-outro')?.focus(), 60); return true;
+    case 'tl-outro': tl.outro = !tl.outro; render(); if (tl.outro) setTimeout(() => $('#tl-outro')?.focus(), 60); return true;
     case 'tl-salvar': {
-      if (tl.outro && !tl.outroTxt.trim()) { toast('Escreva quem tratou.'); $('#tl-outro')?.focus(); return true; }
+      if (tl.outro && !separaNomes(tl.outroTxt).length) { toast('Escreva quem tratou.'); $('#tl-outro')?.focus(); return true; }
       if (!tlMudancas().length) { toast('Nada mudou.'); return true; }
       tl.conf = true; render(); $('#tl')?.scrollIntoView({ block: 'start' }); return true; }
     case 'tl-nao': tl.conf = false; render(); return true;
