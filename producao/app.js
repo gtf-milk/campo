@@ -405,7 +405,7 @@ function vacasDe(l) {
 function telaTrato() {
   const tab = tabelaTrato(), li = Math.min(ler(K_TLOTE, 0), tab.lotes.length - 1), l = tab.lotes[li];
   const vacas = vacasDe(l), tr = tratosDe(l), nT = tr.n;
-  const porTrato = kg => (kg * vacas) / nT;
+  const porTrato = kg => kg * vacas;   // cada trato leva o peso inteiro para as vacas do trato (não divide pelos 2 tratos)
   const tot = l.itens.reduce((t, i) => t + i.kg, 0);
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
   return `
@@ -426,10 +426,10 @@ function telaTrato() {
     <p class="aviso" style="margin:10px 0 0">Falta o Paulo dizer <b>quantos kg da mistura cada animal come por dia</b>. Até lá, o trato deste lote guarda só o nº de animais: não desconta do estoque e não entra nos custos.</p>
   </section>` : `<section class="card">
     <p class="dica" style="margin:0 0 8px"><b>${vacas} ${l.recria ? 'animais' : 'vacas'}</b></p>
-    ${nT > 1 ? `<p class="dica" style="margin:-4px 0 8px">Planilha do Paulo: <b>${nT} tratos por dia</b>${nT === 2 ? ' (manhã e tarde)' : ''}. Cada trato leva a coluna "Por trato".</p>` : ''}
-    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${nT > 1 ? 'Por trato' : 'Trato do lote'}</th>${nT > 1 ? '<th>Por dia</th>' : ''}</tr></thead><tbody>
-      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td>${nT > 1 ? `<td>${fmtKg(i.kg * vacas)}</td>` : ''}</tr>`).join('')}
-      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td>${nT > 1 ? `<td>${fmtKg(tot * vacas)}</td>` : ''}</tr>
+    ${nT > 1 ? `<p class="dica" style="margin:-4px 0 8px"><b>${nT} tratos por dia</b>${nT === 2 ? ' (manhã e tarde)' : ''}: cada trato leva o peso inteiro, para as vacas daquele trato.</p>` : ''}
+    <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/vaca/dia</th><th>${nT > 1 ? 'Por trato' : 'Trato do lote'}</th></tr></thead><tbody>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(porTrato(i.kg))}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(porTrato(tot))}</td></tr>
     </tbody></table>
     <p class="dica">Conta igual à da planilha: kg/vaca/dia × nº de vacas.</p>
     ${APP.id === 'trato' ? (() => { const c = custoVacaDia(l); return c.rs ? `<p class="custo-l">${ic('dinheiro')}<span>Custo: <b>${R$(c.rs)}</b> por vaca/dia · <b>${R$0(c.rs * vacas)}</b> por dia no lote${c.falta.length ? ` <small>(sem preço: ${esc(c.falta.join(', '))})</small>` : ''}</span></p>` : ''; })() : ''}
@@ -613,7 +613,7 @@ function tlMudancas() {
   for (const x of tlSlots(tl.dia)) x.slots.forEach((t, i) => { const nv = tlNum(tl.v[tlK(x.l.aba, i + 1)]), antes = t ? t.vacas : null; if (nv !== antes) out.push({ l: x.l, N: x.N, k: i + 1, t, antes, depois: nv }); });
   return out;
 }
-const tlItens = (l, vacas, N) => l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(((i.kg * vacas) / N) * 100) / 100 }));
+const tlItens = (l, vacas, N) => l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(i.kg * vacas * 100) / 100 }));   // peso inteiro por trato
 function tlHtml() {
   if (!tl || tl.dia !== sb.dia) tlAbrir(sb.dia);
   const L = tlSlots(tl.dia), dm2 = dmR(tl.dia);

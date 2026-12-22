@@ -79,7 +79,7 @@ export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = ''
   function consumoLote(l, d) {
     const x = dia(d).lotes.find(y => y.l.aba === l.aba), c = confirmados(d, l.aba), out = {};
     if (!x) return null;
-    if (!c.length) { for (const i of l.itens) { const id = normNome(i.nome); out[id] = (out[id] || 0) + (x.v || 0) * i.kg; } return { kg: out, vacas: x.v || 0, estimado: true }; }
+    if (!c.length) { const nT = Math.max(1, Math.round(+l.tratos || 1)); for (const i of l.itens) { const id = normNome(i.nome); out[id] = (out[id] || 0) + (x.v || 0) * i.kg * nT; } return { kg: out, vacas: x.v || 0, estimado: true }; }   // cada trato leva o peso inteiro
     for (const tr of c) for (const i of tr.itens || []) { const id = normNome(i.nome); out[id] = (out[id] || 0) + i.kg; }
     const faltam = Math.max(0, x.n - c.length), passou = hoje && d < hoje;
     if (faltam && passou) for (const k in out) out[k] += (faltam * out[k]) / c.length;
@@ -96,7 +96,7 @@ export function motor({ tab, sobras, lotesSob, vacasBase, tratos = {}, hoje = ''
         const n = Math.max(1, Math.round(+l.tratos || 1)), kg = c.reduce((s2, tr) => s2 + kgTr(p, tr), 0);
         return t + (c.length < n ? (kg * n) / c.length : kg);
       }
-      return t + vacasLote(l, d).v * (p.porLote[l.aba] || 0);
+      return t + vacasLote(l, d).v * (p.porLote[l.aba] || 0) * Math.max(1, Math.round(+l.tratos || 1));   // cada trato leva o peso inteiro
     }, 0);
   }
   // o que saiu de verdade: média dos últimos 7 dias (antes de hoje) que têm trato salvo; precisa de pelo menos 3 dias

@@ -87,7 +87,7 @@ const tratosDoDia = (dia, aba) => Object.values(todosTratos()).filter(t => t.dia
 const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const ordinal = n => `${n}º`;
 const UN = l => (l && l.recria ? 'animais' : 'vacas'); // novilhas e vacas secas: "animais"
-function trItens(l, vacas, nT) { return l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(((i.kg * vacas) / nT) * 100) / 100 })); }
+function trItens(l, vacas, nT) { return l.itens.map(i => ({ nome: i.nome.trim(), kg: Math.round(i.kg * vacas * 100) / 100 })); } // cada trato leva o peso inteiro (kg × vacas do trato), mesmo com 2 tratos no dia
 // cada trato (manhã e tarde) é salvo com o nº de vacas que o tratador contou; a dieta só aparece depois de salvo
 const NT = l => Math.max(1, Math.round(+l.tratos || 1)); // nº de tratos por dia: vem da planilha do Paulo (travado)
 const turnoNome = (k, N) => N === 2 ? (k === 1 ? 'Manhã' : 'Tarde') : N === 1 ? 'Trato do dia' : `${k}º trato`;
@@ -246,10 +246,10 @@ function dietaTrato(l, t, N) { // tabela do trato salvo (abre só quando o trata
     <p class="dica" style="margin:8px 0 0">Os quilos por animal o Ivonei ainda vai passar. Por enquanto fica salvo só o número de animais.</p>`;
   return `<p class="tr-dieta-t">${N > 1 ? turnoDe(t) + ' · ' : ''}${vacas} ${UN(l)} · ${esc(l.dieta || nomeLote(l))}</p>
     <table class="tab"><thead><tr><th>Ingrediente</th><th>kg/${l.recria ? 'cab' : 'vaca'}/dia</th><th>${n > 1 ? 'Este trato' : 'Trato do lote'}</th></tr></thead><tbody>
-      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg((i.kg * vacas) / n)}</td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg((tot * vacas) / n)}</td></tr>
+      ${l.itens.map(i => `<tr><td>${esc(i.nome.trim())}</td><td>${fmtKg(i.kg)}</td><td class="b">${fmtKg(i.kg * vacas)}</td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${fmtKg(tot)}</td><td class="b">${fmtKg(tot * vacas)}</td></tr>
     </tbody></table>
-    <p class="dica" style="margin:8px 0 0">${n > 1 ? `São ${n} tratos por dia: cada trato leva esta quantidade, como na planilha do Paulo.` : `A conta já está feita: kg/${l.recria ? 'cab' : 'vaca'}/dia × nº de ${UN(l)}.`}</p>`;
+    <p class="dica" style="margin:8px 0 0">${n > 1 ? `São ${n} tratos por dia: cada trato leva esta quantidade inteira, para o nº de ${UN(l)} do trato.` : `A conta já está feita: kg/${l.recria ? 'cab' : 'vaca'}/dia × nº de ${UN(l)}.`}</p>`;
 }
 let trVer = null; // trato salvo com a dieta aberta
 function telaTrato() {
