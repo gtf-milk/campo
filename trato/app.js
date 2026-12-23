@@ -127,15 +127,29 @@ const diaHoje = () => { const d = new Date(); return `${SEMANA_L[d.getDay()]}, $
 const faixaDia = () => `<p class="tr-dia">${ic('calendario')}<span>Hoje · <b>${diaHoje()}</b></span></p>`;
 // ---------- tratadores do dia: a primeira coisa do dia, antes de escolher o lote e começar a dieta ----------
 const K_EQ = 'tr.equipe.v1', K_EQN = 'tr.equipe.nomes.v1';
-const equipeHoje = () => { const e = ler(K_EQ, null); return e && e.dia === hoje() && Array.isArray(e.nomes) && e.nomes.length ? e.nomes : null; };
+// a equipe do dia é uma só para a fazenda: vale a marcada mais por último, neste celular ou em outro (pelo banco);
+// se o outro celular ainda é da versão antiga, pega a dos tratos que ele já salvou hoje
+function equipeDia() {
+  const h = hoje(), c = [], vale = n => Array.isArray(n) && n.length;
+  const e = ler(K_EQ, null); if (e && e.dia === h && vale(e.nomes)) c.push({ nomes: e.nomes, em: e.em || '', daqui: true });
+  const b = historico.equipe; if (b && b.dia === h && vale(b.nomes)) c.push({ nomes: b.nomes, em: b.em || '', por: b.por });
+  for (const t of Object.values(todosTratos())) if (t && t.dia === h && !t.cancelado && vale(t.equipe)) c.push({ nomes: t.equipe, em: t.em || '', por: t.tratador });
+  c.sort((a, b) => (b.em > a.em ? 1 : b.em < a.em ? -1 : (b.daqui ? 1 : 0) - (a.daqui ? 1 : 0)));
+  if (!c.length) return null;
+  const r = c[0]; return { ...r, nomes: [...new Set(r.nomes.map(bonito))], daqui: r.daqui || (e && e.dia === h && JSON.stringify(e.nomes) === JSON.stringify(r.nomes)) };
+}
+const equipeHoje = () => { const e = equipeDia(); return e ? e.nomes : null; };
 let eqF = null, eqTrocar = false; // escolhendo os tratadores do dia: { sel: [], outro: false, txt: '' }
 const eqNomes = t => (t && Array.isArray(t.equipe) && t.equipe.length ? t.equipe.join(', ') : (t && t.tratador) || '');
 const TRATADORES_FIXOS = ['Lucas', 'Luan', 'Otávio']; // os tratadores da fazenda: sempre aparecem para marcar
 const semAc = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// "lucas" (do login) e "Lucas" são a mesma pessoa: um nome só, escrito como na lista da fazenda (ou com a 1ª letra maiúscula)
+const bonito = n => { const t = String(n || '').trim().replace(/\s+/g, ' '), f = TRATADORES_FIXOS.find(x => semAc(x) === semAc(t)); return f || (t === t.toLowerCase() ? t.replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase()) : t); };
+const semRepetir = l => { const v = new Set(); return l.map(bonito).filter(n => n && !v.has(semAc(n)) && v.add(semAc(n))); };
 function preMarcados() { // os 3 tratadores já vêm marcados (quem não veio, desmarca); o tratador que entrou vem com o nome dele
   const eu = cfg && cfg.nome ? cfg.nome.trim() : '', pri = semAc(eu).split(/\s+/)[0];
   const fixos = TRATADORES_FIXOS.filter(n => semAc(n) !== pri && semAc(n) !== semAc(eu));
-  return [...(eu && conta.papel === 'tratador' ? [eu] : []), ...fixos];
+  return semRepetir([...(eu && conta.papel === 'tratador' ? [eu] : []), ...fixos]);
 }
 function nomesConhecidos() { // eu + os tratadores fixos + quem já tratou (de todos os celulares) + nomes digitados neste celular
   const s = new Set(), add = x => { const t = String(x || '').trim(); if (t && !/^l[íi]der$/i.test(t)) s.add(t); };
@@ -145,11 +159,11 @@ function nomesConhecidos() { // eu + os tratadores fixos + quem já tratou (de t
   const pri = semAc(eu).split(/\s+/)[0];                  // "Lucas Silva" entrou: não repete o "Lucas"
   const fixos = TRATADORES_FIXOS.filter(n => semAc(n) !== pri && semAc(n) !== semAc(eu));
   const outros = [...s].filter(n => n !== eu && !fixos.some(f => semAc(f) === semAc(n))).sort((a, b) => a.localeCompare(b, 'pt'));
-  return [...(eu ? [eu] : []), ...fixos, ...outros];
+  return semRepetir([...(eu ? [eu] : []), ...fixos, ...outros]);
 }
 function telaEquipe() {
   const ja = equipeHoje(), f = eqF || (eqF = { sel: ja ? [...ja] : preMarcados(), outro: false, txt: '' });
-  const nomes = [...new Set([...nomesConhecidos(), ...f.sel])];
+  f.sel = semRepetir(f.sel); const nomes = semRepetir([...nomesConhecidos(), ...f.sel]);
   return `
   ${faixaDia()}
   <section class="card">${tit('pessoa', 'Quem está no trato hoje?')}
@@ -171,7 +185,7 @@ function faixaOutros() {
     : `Tratos dos outros celulares: atualizado ${deHoje ? 'às ' + hm : quando(q)}.`;
   return `<div class="tr-outros ${est === 'ok' && !historico.buscando ? '' : 'alerta'}"><span>${txt}</span><button class="btn lin" data-act="hist-atualizar" ${historico.buscando ? 'disabled' : ''}>Atualizar</button></div>`;
 }
-const faixaEquipe = () => { const e = equipeHoje(); return e ? `<div class="tr-lote-sel"><span><small>Tratadores de hoje</small><b>${esc(e.join(', '))}</b></span><button class="btn lin" data-act="eq-trocar">Trocar</button></div>` : ''; };
+const faixaEquipe = () => { const e = equipeDia(); return e ? `<div class="tr-lote-sel"><span><small>Tratadores de hoje${!e.daqui && e.por ? ` · marcado por ${esc(bonito(e.por))}` : ''}</small><b>${esc(e.nomes.join(', '))}</b></span><button class="btn lin" data-act="eq-trocar">Trocar</button></div>` : ''; };
 function telaEscolherLote(tab) {
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
   return `
@@ -649,9 +663,10 @@ document.addEventListener('click', async e => {
       const f = eqF || { sel: [], outro: false, txt: '' };
       const extra = f.outro ? f.txt.split(/,|;|\/|\s+e\s+/i).map(x => x.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean) : [];
       if (f.outro && !extra.length) { toast('Escreva o nome no "Outro".'); $('#eq-outro')?.focus(); return; }
-      const nomes = [...new Set([...f.sel, ...extra])];
+      const nomes = semRepetir([...f.sel, ...extra]);
       if (!nomes.length) { toast('Marque quem está no trato hoje.'); return; }
       gravar(K_EQ, { dia: hoje(), nomes, em: new Date().toISOString() });
+      envioAgendar(300); // vai para os outros celulares
       if (extra.length) gravar(K_EQN, [...new Set([...ler(K_EQN, []), ...extra])].slice(-40));
       eqF = null; eqTrocar = false; render(); scrollTo(0, 0); toast('Tratadores de hoje: ' + nomes.join(', ')); return;
     }
@@ -750,11 +765,12 @@ document.addEventListener('click', async e => {
 // ---------- início ----------
 render();
 let ultConta = conta.estado + '|' + conta.nome, ultHoje = '';
-envioIniciar(() => ({ tratos: tratosReg, sobras, baixas }), () => {
+envioIniciar(() => ({ tratos: tratosReg, sobras, baixas, equipe: (e => (e && e.dia === hoje() ? e : null))(ler(K_EQ, null)) }), () => {
   const a = document.activeElement, dig = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), el = $('#envio'), agora = conta.estado + '|' + conta.nome;
   if (agora !== ultConta) { const entrou = conta.estado === 'dentro' && !ultConta.startsWith('dentro'); ultConta = agora; if (entrou) { view = vistaSalva(); loteSel = null; } if (!(dig && conta.estado === 'fora')) render(); return; }
-  const hj = JSON.stringify(Object.values(historico.tratos).filter(t => t.dia === hoje()).map(t => [t.id, t.vacas, t.cancelado ? 1 : 0]).sort());
+  const eqd = equipeDia(), hj = JSON.stringify([Object.values(historico.tratos).filter(t => t.dia === hoje()).map(t => [t.id, t.vacas, t.cancelado ? 1 : 0]).sort(), eqd && [eqd.nomes, eqd.em]]); // tratos de hoje e tratadores do dia
   if (hj !== ultHoje) { ultHoje = hj; if (!dig && !$('#conf') && view !== 'conta') { render(); return; } } // outro tratador salvou: aparece aqui na hora
+  const fo = $('.tr-outros'); if (fo) fo.outerHTML = faixaOutros();
   if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf') && view !== 'conta') render();
 }, ids => { for (const id of ids) delete tratosReg[id]; gravar(K_TRREG, tratosReg); if (trVer && ids.includes(trVer)) trVer = null; render(); },
 c => { // o administrador começou do zero: o que este celular tem de antes sai

@@ -89,8 +89,11 @@ const marcaT = t => [t.em, t.alteradoEm, t.obsEm, t.cancelado && t.cancelado.em]
 const marcaS = r => r.alteradoEm || r.salvoEm || '';
 // o que tem que estar no banco: cada trato, cada dia de sobra e cada saída do estoque
 function docs() {
-  const { tratos, sobras, baixas } = fonte(), out = {}, nome = conta.nome, c = ler(K_CORTE, '');
+  const { tratos, sobras, baixas, equipe } = fonte(), out = {}, nome = conta.nome, c = ler(K_CORTE, '');
   const vale = x => !c || criado(x) >= c;
+  // os tratadores do dia: quem marcar primeiro manda, e os outros celulares já abrem com eles (um documento por conta)
+  if (equipe && equipe.dia && Array.isArray(equipe.nomes) && equipe.nomes.length && vale(equipe))
+    out['eq_' + (conta.uid || slug(nome))] = { tipo: 'trato', sub: 'equipe', tratador: nome, dia: equipe.dia, marca: equipe.em || equipe.dia, d: { equipe: equipe.nomes, dia: equipe.dia, em: equipe.em || '', por: nome } };
   for (const t of Object.values(tratos || {})) if (t && t.id && vale(t)) out['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || nome, dia: t.dia, marca: marcaT(t), d: t };
   for (const b of Object.values(baixas || {})) if (b && b.id && vale(b)) out['b_' + b.id] = { tipo: 'baixa', tratador: b.tratador || nome, dia: b.dia, marca: (b.cancelado && b.cancelado.em) || b.em, d: b };
   for (const [dia, r] of Object.entries(sobras || {})) if (r && r.lotes && Object.keys(r.lotes).length && vale(r)) out[`s_${slug(r.tratador || nome)}_${dia}`] = { tipo: 'sobra', tratador: r.tratador || nome, dia, marca: marcaS(r), d: r };
@@ -100,7 +103,7 @@ export function envioFaltam() { const ok = ler(K_OK, {}), D = docs(); return Obj
 // dias que já estão inteiros no banco (para o cartão "Tudo enviado")
 export function envioDiasOk() {
   const ok = ler(K_OK, {}), D = docs(), dias = {};
-  for (const [id, x] of Object.entries(D)) { if (!(x.dia in dias)) dias[x.dia] = true; if (ok[id] !== x.marca) dias[x.dia] = false; }
+  for (const [id, x] of Object.entries(D)) { if (x.sub === 'equipe') continue; if (!(x.dia in dias)) dias[x.dia] = true; if (ok[id] !== x.marca) dias[x.dia] = false; }
   return dias;
 }
 export function envioAgendar(ms = 600) { clearTimeout(vez); vez = setTimeout(enviar, ms); }
@@ -127,7 +130,7 @@ async function enviar() {
 
 // ---------- histórico: os tratos de todos os celulares (só o nº de vacas de cada trato) ----------
 const K_HIST = 'tr.hist.v1', DIAS_HIST = 62;
-export const historico = { tratos: ler(K_HIST, {}), estado: 'local', quando: ler('tr.hist.quando', null) };
+export const historico = { tratos: ler(K_HIST, {}), estado: 'local', quando: ler('tr.hist.quando', null), equipe: ler('tr.hist.eq', null) };
 let pararH = null, tentaH = 0;
 function ouvirHistorico() {
   if (pararH || !db || !FB.query) return;
@@ -137,6 +140,9 @@ function ouvirHistorico() {
     let mk = ''; snap.forEach(d => { if (d.id === 'corte') { const x = d.data(); mk = (x && x.corte) || ''; } });
     if (mk && mk > ler(K_CORTE, '')) { gravar(K_CORTE, mk); aoCortar(mk); }
     const c = ler(K_CORTE, '');
+    let eq = null; // os tratadores do dia marcados mais por último, em qualquer celular
+    snap.forEach(d => { const x = d.data(), t = x && x.d; if (x && x.sub === 'equipe' && t && Array.isArray(t.equipe) && t.equipe.length && (!c || (t.em || '') >= c) && (!eq || (t.em || '') > (eq.em || ''))) eq = { dia: t.dia, nomes: t.equipe.map(String), em: t.em || '', por: t.por || x.tratador || '' }; });
+    historico.equipe = eq; gravar('tr.hist.eq', eq);
     snap.forEach(d => { noBanco.add(d.id); const x = d.data(); const t = x && x.d; if (t && t.id && t.dia >= ini && (!c || (t.em || '') >= c)) o[t.id] = { id: t.id, dia: t.dia, em: t.em, aba: t.aba, lote: t.lote, vacas: t.vacas, ...(t.un ? { un: t.un } : {}), n: t.n, ordem: t.ordem, turno: t.turno, tratador: t.tratador || x.tratador || '', ...(Array.isArray(t.equipe) && t.equipe.length ? { equipe: t.equipe } : {}), ...(t.alteradoEm ? { alteradoEm: t.alteradoEm } : {}), ...(t.lancado ? { lancado: t.lancado } : {}), ...(t.alteracoes ? { alteracoes: t.alteracoes.map(a => ({ em: a.em, antes: a.antes, depois: a.depois })) } : {}), ...(t.cancelado ? { cancelado: t.cancelado } : {}) }; });
     historico.tratos = o; historico.estado = snap.metadata && snap.metadata.fromCache ? 'cache' : 'ok'; if (historico.estado === 'ok') historico.buscando = false;
     if (historico.estado === 'ok') { historico.quando = new Date().toISOString(); gravar('tr.hist.quando', historico.quando); }
