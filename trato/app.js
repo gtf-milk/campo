@@ -3,7 +3,7 @@
 // e sobe sozinho para o banco da fazenda; o WhatsApp fica de reserva.
 import { TRATO_PADRAO } from './trato-padrao.js';
 import { PB, fechaPB, juntaPB } from './pos-baixa.js';
-import { envio, envioIniciar, envioAgendar, envioDiasOk, historico, conta, entrar, sairConta, criado } from './envio.js';
+import { envio, envioIniciar, envioAgendar, envioDiasOk, historico, conta, entrar, sairConta, criado, historicoAtualizar } from './envio.js';
 import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
 
@@ -161,6 +161,16 @@ function telaEquipe() {
   </section>
   ${cartaoEnvio()}`;
 }
+// os tratos que os outros celulares salvaram: de quando é o que este celular tem
+function faixaOutros() {
+  if (conta.estado !== 'dentro') return '';
+  const est = historico.estado, q = historico.quando, hm = q ? hhmm(q) : '', deHoje = q && new Date(q).toDateString() === new Date().toDateString();
+  const txt = historico.buscando ? 'Buscando os tratos dos outros celulares…'
+    : est === 'sem-permissao' ? 'Os tratos dos outros celulares não aparecem: falta liberar no Firebase.'
+    : est === 'erro' || est === 'cache' ? `Sem ligação com o banco agora${hm ? `: mostra os tratos dos outros celulares de ${deHoje ? 'hoje às ' + hm : quando(q)}` : ''}.`
+    : `Tratos dos outros celulares: atualizado ${deHoje ? 'às ' + hm : quando(q)}.`;
+  return `<div class="tr-outros ${est === 'ok' && !historico.buscando ? '' : 'alerta'}"><span>${txt}</span><button class="btn lin" data-act="hist-atualizar" ${historico.buscando ? 'disabled' : ''}>Atualizar</button></div>`;
+}
 const faixaEquipe = () => { const e = equipeHoje(); return e ? `<div class="tr-lote-sel"><span><small>Tratadores de hoje</small><b>${esc(e.join(', '))}</b></span><button class="btn lin" data-act="eq-trocar">Trocar</button></div>` : ''; };
 function telaEscolherLote(tab) {
   const dt = tab.data ? tab.data.split('-').reverse().join('/') : '';
@@ -172,6 +182,7 @@ function telaEscolherLote(tab) {
     <p class="dica" style="margin:0 0 10px">Toque no lote. Depois digite o nº de vacas (nas novilhas, o peso cheio) e salve.</p>
     <div class="tr-lotes">${tab.lotes.map((x, i) => { const e = estadoTrato(x), f = e.slots.filter(y => y.t).length;
       return `<button class="tr-lote ${f === e.N ? 'feito' : ''}" data-lote="${i}"><b>${f === e.N ? '✓ ' : ''}${esc(nomeLote(x))}</b><span>${e.slots.map(y => `${e.N > 1 ? turnoNome(y.k, e.N) + ': ' : ''}${y.t ? `✓ ${nf(y.t.vacas)} ${UT(x, y.t)}` : 'falta'}`).join(' · ')}</span></button>`; }).join('')}</div>
+    ${faixaOutros()}
   </section>
   ${baixaHtml()}
   <button class="btn lin full hv-ir" data-act="hv-ir">${ic('calendario')}Ver o histórico de vacas tratadas</button>
@@ -646,6 +657,7 @@ document.addEventListener('click', async e => {
     }
     case 'eq-trocar': eqF = null; eqTrocar = true; loteSel = null; trVer = null; obsF = null; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return;
     case 'eq-voltar': eqF = null; eqTrocar = false; render(); scrollTo(0, 0); return;
+    case 'hist-atualizar': if (!historicoAtualizar(true)) toast('Entre na conta para ver os tratos dos outros celulares.'); return;
     case 'hv-ir': view = 'historico'; gravar(K_VIEW, view); render(); scrollTo(0, 0); return;
     case 'hv-mais': hvDias = Math.min(60, hvDias + 15); render(); return;
     case 'aj': view = 'conta'; sairConf = false; render(); scrollTo(0, 0); return;

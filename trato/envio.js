@@ -138,7 +138,7 @@ function ouvirHistorico() {
     if (mk && mk > ler(K_CORTE, '')) { gravar(K_CORTE, mk); aoCortar(mk); }
     const c = ler(K_CORTE, '');
     snap.forEach(d => { noBanco.add(d.id); const x = d.data(); const t = x && x.d; if (t && t.id && t.dia >= ini && (!c || (t.em || '') >= c)) o[t.id] = { id: t.id, dia: t.dia, em: t.em, aba: t.aba, lote: t.lote, vacas: t.vacas, ...(t.un ? { un: t.un } : {}), n: t.n, ordem: t.ordem, turno: t.turno, tratador: t.tratador || x.tratador || '', ...(Array.isArray(t.equipe) && t.equipe.length ? { equipe: t.equipe } : {}), ...(t.alteradoEm ? { alteradoEm: t.alteradoEm } : {}), ...(t.lancado ? { lancado: t.lancado } : {}), ...(t.alteracoes ? { alteracoes: t.alteracoes.map(a => ({ em: a.em, antes: a.antes, depois: a.depois })) } : {}), ...(t.cancelado ? { cancelado: t.cancelado } : {}) }; });
-    historico.tratos = o; historico.estado = snap.metadata && snap.metadata.fromCache ? 'cache' : 'ok';
+    historico.tratos = o; historico.estado = snap.metadata && snap.metadata.fromCache ? 'cache' : 'ok'; if (historico.estado === 'ok') historico.buscando = false;
     if (historico.estado === 'ok') { historico.quando = new Date().toISOString(); gravar('tr.hist.quando', historico.quando); }
     gravar(K_HIST, o); tentaH = 0;
     if (historico.estado === 'ok') { // o que já tinha subido e o administrador apagou do banco (tratos de teste) sai deste celular também
@@ -147,15 +147,27 @@ function ouvirHistorico() {
     }
     aoMudar();
   }, e => {
-    pararH = null; historico.estado = (e && e.code) === 'permission-denied' ? 'sem-permissao' : 'erro'; aoMudar();
+    pararH = null; historico.buscando = false; historico.estado = (e && e.code) === 'permission-denied' ? 'sem-permissao' : 'erro'; aoMudar();
     clearTimeout(tentaH); tentaH = setTimeout(ouvirHistorico, 5 * 60000);
   });
 }
 function pararHistorico() { if (pararH) { pararH(); pararH = null; } }
+// o celular deixa o app parado em segundo plano e a ligação com o banco pode morrer sem avisar:
+// ao voltar para a tela (ou a internet voltar, ou tocar em Atualizar) a escuta recomeça e busca de novo no banco
+let reH = 0;
+export function historicoAtualizar(forca) {
+  if (!db || conta.estado !== 'dentro') return false;
+  if (!forca && Date.now() - reH < 20000) return false;
+  reH = Date.now(); clearTimeout(tentaH); pararHistorico(); historico.buscando = true; aoMudar(); ouvirHistorico();
+  setTimeout(() => { if (historico.buscando) { historico.buscando = false; aoMudar(); } }, 12000); // sem internet: não fica "buscando" para sempre
+  return true;
+}
 export function envioIniciar(f, cb, apagou, cortou) {
   fonte = f; aoMudar = cb; if (apagou) aoApagar = apagou; if (cortou) aoCortar = cortou;
   envio.faltam = envioFaltam().length;
   carregar().catch(() => { if (conta.estado === 'carregando') conta.estado = 'fora'; st('erro', { erro: 'sem-internet' }); });
-  addEventListener('online', () => envioAgendar(500));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) envioAgendar(800); });
+  addEventListener('online', () => { envioAgendar(500); historicoAtualizar(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { envioAgendar(800); historicoAtualizar(); } });
+  addEventListener('pageshow', e => { if (e.persisted) historicoAtualizar(); });
+  setInterval(() => { if (!document.hidden) historicoAtualizar(true); }, 5 * 60000); // com o app aberto na tela: confere de novo a cada 5 min
 }

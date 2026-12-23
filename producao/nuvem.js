@@ -145,6 +145,12 @@ function ouvir() {
 }
 export function nuvemTentarDeNovo() { if (auth && auth.currentUser && (nuvem.estado === 'sem-permissao' || nuvem.estado === 'erro')) { status('lendo'); ouvir(); } }
 
+// o celular deixa o app parado em segundo plano e a ligação com o banco pode morrer sem avisar: ao voltar para a tela,
+// a escuta dos tratos dos tratadores recomeça (no máximo a cada 20 s)
+let reCampo = 0;
+function campoDeNovo() { if (!pararCampo || !aoCampo || Date.now() - reCampo < 20000) return; reCampo = Date.now(); ouvirCampo(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) campoDeNovo(); });
+addEventListener('online', () => { reCampo = 0; campoDeNovo(); });
 export function nuvemIniciar(mudou, estadoMudou) {
   aoMudar = mudou; aoEstado = estadoMudou;
   if (ler(K_ON, false)) carregarFB().catch(e => { console.warn(e); status('erro', { erro: 'sem-internet' }); });
