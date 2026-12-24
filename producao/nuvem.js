@@ -197,8 +197,21 @@ function receber(snap) {
   status('ok', { ultimo: new Date().toISOString(), erro: '' });
 }
 // primeira vez neste aparelho (ou depois de ficar sem sinal): junta o que tem no celular com o que tem no banco
+// cópia de segurança no celular: antes de o banco tirar ou trocar algo que estava aqui (guarda as 5 últimas)
+const K_BAK = 'prod.backup.v1', COPIA = ['prod.dias.v1', 'prod.sobras.v1'];
+function guardarCopia(motivo, perdas) {
+  try {
+    for (const k of Object.keys(perdas)) if (!COPIA.includes(k)) delete perdas[k]; // só o que não dá para refazer: leite e sobras
+    const ks = Object.keys(perdas); if (!ks.length) return;
+    const l = ler(K_BAK, []); l.push({ em: new Date().toISOString(), app: APP.id, email: nuvem.email || '', motivo, dados: perdas });
+    while (l.length > 5) l.shift();
+    gravarLocal(K_BAK, l);
+  } catch {}
+}
+// quando muda por último: o dia salvo/alterado mais novo ganha (antes, na primeira vez, o do banco ganhava sempre)
+const carimbo = x => (x && typeof x === 'object' ? [x.alteradoEm, x.salvoEm, x.atualizado, x.em].filter(v => typeof v === 'string').sort().pop() || '' : '');
 function juntar(remoto) {
-  const ops = []; let mudou = false;
+  const ops = []; let mudou = false; const perdas = {};
   for (const k of CHAVES) {
     const local = achatar(k, ler(k, null)), res = {};
     const ids = new Set([...Object.keys(local), ...Object.keys(remoto).filter(id => dono(id) === k)]);
@@ -211,12 +224,15 @@ function juntar(remoto) {
       } else if (l === undefined) { // só no banco
         if (base !== null && base === jr) { ops.push(['del', id]); continue; } // apagado aqui sem sinal
         res[id] = r;
-      } else if (base === null || base === jl) res[id] = r; // primeira vez neste aparelho, ou só o banco mudou: fica o do banco
+      } else if (base === null && carimbo(l) > carimbo(r)) { res[id] = l; ops.push(['set', id, l]); } // primeira vez: o daqui é mais novo, fica o daqui
+      else if (base === null || base === jl) res[id] = r; // primeira vez neste aparelho, ou só o banco mudou: fica o do banco
       else { res[id] = l; ops.push(['set', id, l]); } // mudou aqui sem sinal: fica o do celular
     }
+    for (const id of Object.keys(local)) if (!(id in res) || estavel(res[id]) !== estavel(local[id])) { perdas[k] = ler(k, null); break; }
     const v = montar(k, res);
     if (estavel(v) !== estavel(ler(k, null)) && (v != null || ler(k, null) != null)) { gravarLocal(k, v); mudou = true; }
   }
+  guardarCopia('juntar com o banco', perdas);
   sombra = {}; for (const [id, x] of Object.entries(remoto)) sombra[id] = estavel(x);
   for (const [t, id, x] of ops) { if (t === 'set') sombra[id] = estavel(x); else delete sombra[id]; }
   salvarSombra();
@@ -234,11 +250,14 @@ function aplicar(remoto) {
     (porK[k] = porK[k] || []).push([id, r]);
     if (jr === null) delete sombra[id]; else sombra[id] = jr;
   }
+  const perdas = {};
   for (const [k, lista] of Object.entries(porK)) {
     const local = achatar(k, ler(k, null));
+    if (lista.some(([id, r]) => r === undefined && id in local)) perdas[k] = ler(k, null); // o banco apagou algo que estava aqui
     for (const [id, r] of lista) { if (r === undefined) delete local[id]; else local[id] = r; }
     gravarLocal(k, montar(k, local)); mudou = true;
   }
+  guardarCopia('apagado no banco', perdas);
   salvarSombra();
   if (mudou) aoMudar();
 }
