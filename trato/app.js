@@ -6,6 +6,9 @@ import { PB, fechaPB, juntaPB } from './pos-baixa.js';
 import { envio, envioIniciar, envioAgendar, envioDiasOk, historico, conta, entrar, sairConta, criado, historicoAtualizar } from './envio.js';
 import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
+import { gastoDia, gastoCard, GD_CSS } from './gasto-dia.js';
+document.head.insertAdjacentHTML('beforeend', `<style>${GD_CSS}</style>`);
+let gdDia = null; // dia aberto no "Gasto do dia por item" (null = hoje)
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const SEMANA_L = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
@@ -199,6 +202,7 @@ function telaEscolherLote(tab) {
     ${faixaOutros()}
   </section>
   ${baixaHtml()}
+  ${(() => { const h = hoje(), d = gdDia && gdDia < h ? gdDia : h; return gastoCard(gastoDia(todosTratos(), tab.lotes, d), { d, hoje: h, nomeLote, cab: tit('grafico', 'Gasto do dia por item') }); })()}
   <button class="btn lin full hv-ir" data-act="hv-ir">${ic('calendario')}Ver o histórico de vacas tratadas</button>
   ${cartaoEnvio()}
   <p class="trava">${ic('cadeado')}<span>A dieta é travada: só muda quando o Ivonei mandar a dieta nova do nutricionista.${VERSAO ? `<br><small>Versão do app: ${VERSAO}</small>` : ''}</span></p>`;
@@ -674,6 +678,7 @@ document.addEventListener('click', async e => {
     case 'eq-voltar': eqF = null; eqTrocar = false; render(); scrollTo(0, 0); return;
     case 'hist-atualizar': if (!historicoAtualizar(true)) toast('Entre na conta para ver os tratos dos outros celulares.'); return;
     case 'hv-ir': view = 'historico'; gravar(K_VIEW, view); render(); scrollTo(0, 0); return;
+    case 'gd-ant': case 'gd-prox': { const h = hoje(), d = gdDia && gdDia < h ? gdDia : h, nd = maisDias(d, b.dataset.act === 'gd-ant' ? -1 : 1); gdDia = nd >= h ? null : nd < maisDias(h, -60) ? d : nd; render(); return; }
     case 'hv-mais': hvDias = Math.min(60, hvDias + 15); render(); return;
     case 'aj': view = 'conta'; sairConf = false; render(); scrollTo(0, 0); return;
     case 'conta-voltar': view = vistaSalva(); render(); scrollTo(0, 0); return;
@@ -768,6 +773,10 @@ let ultConta = conta.estado + '|' + conta.nome, ultHoje = '';
 envioIniciar(() => ({ tratos: tratosReg, sobras, baixas, equipe: (e => (e && e.dia === hoje() ? e : null))(ler(K_EQ, null)) }), () => {
   const a = document.activeElement, dig = a && /^(INPUT|TEXTAREA)$/.test(a.tagName), el = $('#envio'), agora = conta.estado + '|' + conta.nome;
   if (agora !== ultConta) { const entrou = conta.estado === 'dentro' && !ultConta.startsWith('dentro'); ultConta = agora; if (entrou) { view = vistaSalva(); loteSel = null; } if (!(dig && conta.estado === 'fora')) render(); return; }
+  // o líder corrigiu ou pôs observação num trato deste celular: fica igual aqui também (para uma mudança depois não desfazer a dele)
+  let adot = false;
+  for (const [id, h] of Object.entries(historico.tratos)) { const l = tratosReg[id]; if (l && marcaT(h) > marcaT(l)) { const n = { ...l, ...h }; if (!h.obs) delete n.obs; if (Array.isArray(n.itens)) n.total = Math.round(n.itens.reduce((t, i) => t + (+i.kg || 0), 0) * 100) / 100; tratosReg[id] = n; adot = true; } }
+  if (adot) gravar(K_TRREG, tratosReg);
   const eqd = equipeDia(), hj = JSON.stringify([Object.values(historico.tratos).filter(t => t.dia === hoje()).map(t => [t.id, t.vacas, t.cancelado ? 1 : 0]).sort(), eqd && [eqd.nomes, eqd.em]]); // tratos de hoje e tratadores do dia
   if (hj !== ultHoje) { ultHoje = hj; if (!dig && !$('#conf') && view !== 'conta') { render(); return; } } // outro tratador salvou: aparece aqui na hora
   const fo = $('.tr-outros'); if (fo) fo.outerHTML = faixaOutros();

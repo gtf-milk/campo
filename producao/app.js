@@ -13,6 +13,9 @@ import { calcCustos, rs as R$, rs0 as R$0 } from './custos.js';
 import { PRECOS_PADRAO } from './precos-padrao.js';
 import { vacasPorDia, tabelaVacasHtml, HV_CSS } from './historico-tratos.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
+import { gastoDia, gastoCard, GD_CSS } from './gasto-dia.js';
+document.head.insertAdjacentHTML('beforeend', `<style>${GD_CSS}</style>`);
+let gdDia = null; // dia aberto no "Gasto do dia por item" (null = hoje)
 import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoZerar, campoApagarDocs, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
@@ -614,6 +617,25 @@ const sbIrConf = () => setTimeout(() => $('#conf')?.scrollIntoView({ block: 'cen
 // ---------- tratos do dia lançados pelo líder: dias que passaram (desde 1º de dezembro) ou correção ----------
 // Ficam marcados como lançados pelo líder; corrigir o número de um tratador fica registrado (antes → depois), igual no celular.
 let tl = null, tlAberto = false;
+// observação de um trato salvo (o líder anota depois): as mesmas opções do app dos tratadores + "Outro" (texto obrigatório)
+const OBS_OP = [['atrasou', 'Trato atrasou'], ['vagao', 'Vagão estragou'], ['faltou', 'Faltou alimento'], ['cocho', 'Problema no cocho'], ['outro', 'Outro']];
+let tlObs = null; // { id, sel: [], txt: '' }
+const obsTextoL = f => { const t = OBS_OP.filter(([v]) => v !== 'outro' && f.sel.includes(v)).map(([, n]) => n); if (f.sel.includes('outro') && f.txt.trim()) t.push(f.txt.trim()); return t.join(' · ').slice(0, 300); };
+function obsDeL(t) { if (!t || !t.obs) return { sel: [], txt: '' }; const sel = [], resto = []; for (const p of String(t.obs).split(' · ')) { const o = OBS_OP.find(([v, n]) => v !== 'outro' && n === p); if (o) sel.push(o[0]); else resto.push(p); } if (resto.length) sel.push('outro'); return { sel, txt: resto.join(' · ') }; }
+// manda os tratos mexidos para o banco (vão para os celulares dos tratadores e não voltam como "chegou pela internet")
+function tlEnviar(ts) {
+  const vistos = ler(K_CAMPO, {}), docs = {};
+  for (const t of ts) { const marca = [t.em, t.alteradoEm, t.obsEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop(); vistos['t_' + t.id] = marca; docs['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || '', dia: t.dia, marca, d: t, ...(t.uid ? { uid: t.uid } : {}) }; }
+  gravar(K_CAMPO, vistos); campoGravar(docs);
+}
+function tlObsHtml(t) {
+  const f = tlObs;
+  return `<div class="tl-obs-ed" id="tl-obs-ed"><p class="mut" style="font-weight:700;margin:0 0 6px">Observação do trato (${nfT(t.vacas)} ${unTr(t)})</p>
+    <div class="chips">${OBS_OP.map(([v, n]) => `<button class="chip" data-tlobsop="${v}" aria-pressed="${f.sel.includes(v)}">${n}</button>`).join('')}</div>
+    ${f.sel.includes('outro') ? `<div class="f" style="margin-top:10px"><label for="tl-obs-txt">Outro: o que aconteceu?</label><textarea class="txt" id="tl-obs-txt" maxlength="200" rows="2" placeholder="Ex.: chegou tarde porque o trator atolou">${esc(f.txt)}</textarea></div>` : ''}
+    <div class="row" style="margin-top:10px"><button class="btn pri" data-act="tlobs-salvar">Salvar observação</button><button class="btn lin" data-act="tlobs-fechar">Voltar</button></div>
+    ${t.obs ? '<button class="lnk" data-act="tlobs-tirar">Apagar a observação</button>' : ''}</div>`;
+}
 const tlK = (aba, k) => aba + '|' + k, tlNum = (v, l) => { const x = parseInt(String(v ?? '').split(',')[0].replace(/\D/g, ''), 10); return x > 0 ? Math.min(l && l.recria ? 99999 : 999, x) : null; };
 // novilhas e vacas secas: o número é o peso cheio da mistura em kg (t.un = 'kg'); trato antigo sem t.un é nº de animais
 const unTr = t => (t && t.un === 'kg' ? 'kg' : /NOVILH/i.test((t && t.aba) || '') ? 'animais' : 'vacas'), nfT = v => (+v || 0).toLocaleString('pt-BR');
@@ -655,7 +677,7 @@ function tlHtml() {
   return `<section class="card tl" id="tl">${tit('cocho', `Tratos de ${dm2}`)}
     <p class="dica" style="margin:0 0 12px">Para lançar os tratos de dias que passaram ou corrigir um número. Deixe em branco o trato que não foi feito.</p>
     ${L.map(x => `<div class="tl-l"><b>${esc(nomeLote(x.l))}</b><div class="tl-in">${x.slots.map((t, i) => `<label><span>${x.N > 1 ? tlTurno(i + 1, x.N) : x.l.recria ? 'Peso (kg)' : 'Vacas'}</span><input class="num" data-tl="${esc(tlK(x.l.aba, i + 1))}" inputmode="numeric" pattern="[0-9]*" maxlength="${x.l.recria ? 6 : 3}" autocomplete="off" value="${esc(tl.v[tlK(x.l.aba, i + 1)] || '')}"></label>`).join('')}</div>
-      ${x.slots.some(Boolean) ? `<small class="tl-q">${x.slots.map((t, i) => (t ? `${x.N > 1 ? tlTurno(i + 1, x.N) + ': ' : ''}${esc((t.equipe && t.equipe.length ? t.equipe.join(', ') : t.tratador) || '')}${t.lancado ? ' (lançado depois)' : ''}` : '')).filter(Boolean).join(' · ')}</small>` : ''}</div>`).join('')}
+      ${x.slots.some(Boolean) ? `<div class="tl-q">${x.slots.map((t, i) => (t ? `<div class="tl-qi"><span>${x.N > 1 ? `<b>${tlTurno(i + 1, x.N)}:</b> ` : ''}${esc(t.equipe && t.equipe.length ? nomesUnicos(t.equipe).join(', ') : nomesUnicos(separaNomes(t.tratador)).join(', ') || t.tratador || '')}${t.lancado ? ' (lançado depois)' : ''}${t.obs ? `<br><span class="tl-obs">Obs.: ${esc(t.obs)}</span>` : ''}</span>${tlObs && tlObs.id === t.id ? '' : `<button class="btn lin mini-b" data-tlobs="${esc(t.id)}">${t.obs ? 'Mudar obs.' : '+ Obs.'}</button>`}</div>${tlObs && tlObs.id === t.id ? tlObsHtml(t) : ''}` : '')).join('')}</div>` : ''}</div>`).join('')}
     <p class="mut" style="font-weight:700;margin:14px 0 6px">Quem tratou? <small style="font-weight:600">(pode marcar mais de um)</small></p>
     <div class="chips">${trats.map(t => `<button class="chip" data-tlq="${esc(t)}" aria-pressed="${tl.quem.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="tl-outro" aria-pressed="${tl.outro}">Outro</button></div>
     ${tl.outro ? `<div class="f" style="margin-top:10px"><label for="tl-outro">Outro: quem foi?</label><input class="txt" id="tl-outro" value="${esc(tl.outroTxt)}" placeholder="Nome" autocomplete="off"></div>` : ''}
@@ -675,13 +697,12 @@ function tlSalvar() {
     }
   }
   if (!gravar(K_TRR, tratosReg)) { toast('NÃO SALVOU: o celular está sem espaço.'); return false; }
-  // também vai para o histórico dos celulares dos tratadores (e não volta como "chegou pela internet")
-  const vistos = ler(K_CAMPO, {}), docs = {};
-  for (const t of Object.values(mexidos)) { const marca = [t.em, t.alteradoEm, t.cancelado && t.cancelado.em].filter(Boolean).sort().pop(); vistos['t_' + t.id] = marca; docs['t_' + t.id] = { tipo: 'trato', tratador: t.tratador || '', dia: t.dia, marca, d: t, ...(t.uid ? { uid: t.uid } : {}) }; }
-  gravar(K_CAMPO, vistos); campoGravar(docs);
+  tlEnviar(Object.values(mexidos)); // também vai para o histórico dos celulares dos tratadores
   return true;
 }
 function sbClique(b, d) { // devolve true se tratou o clique
+  if (d.tlobs != null) { const t = tratosReg[d.tlobs]; if (t) { tlObs = { id: t.id, ...obsDeL(t) }; render(); setTimeout(() => $('#tl-obs-ed')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 40); } return true; }
+  if (d.tlobsop != null && tlObs) { const i = tlObs.sel.indexOf(d.tlobsop); i >= 0 ? tlObs.sel.splice(i, 1) : tlObs.sel.push(d.tlobsop); render(); if (d.tlobsop === 'outro' && i < 0) setTimeout(() => $('#tl-obs-txt')?.focus(), 40); return true; }
   if (d.tlq != null) { tl.quem = tl.quem.includes(d.tlq) ? tl.quem.filter(x => x !== d.tlq) : [...tl.quem, d.tlq]; render(); return true; }
   if (d.sbtrat != null) {
     const sel = nomesUnicos(separaNomes(sb.form.tratador)), i = sel.indexOf(d.sbtrat);
@@ -699,7 +720,18 @@ function sbClique(b, d) { // devolve true se tratou o clique
     case 'zr-nao': zr.conf = false; render(); return true;
     case 'zr-sim': zrZerar(); return true;
     case 'tl-abrir': tlAberto = true; tlAbrir(sb.dia); render(); setTimeout(() => $('#tl input')?.focus(), 60); return true;
-    case 'tl-fechar': tlAberto = false; tl = null; render(); return true;
+    case 'tl-fechar': tlAberto = false; tl = null; tlObs = null; render(); return true;
+    case 'tlobs-fechar': tlObs = null; render(); return true;
+    case 'tlobs-salvar': case 'tlobs-tirar': {
+      const t = tlObs && tratosReg[tlObs.id]; if (!t) { tlObs = null; render(); return true; }
+      if (d.act === 'tlobs-salvar' && tlObs.sel.includes('outro') && !tlObs.txt.trim()) { toast('Escreva o que aconteceu no "Outro".'); $('#tl-obs-txt')?.focus(); return true; }
+      const novo = d.act === 'tlobs-tirar' ? '' : obsTextoL(tlObs), velho = { ...t };
+      if (d.act === 'tlobs-salvar' && !novo) { toast('Marque o que aconteceu.'); return true; }
+      if (novo === (t.obs || '')) { tlObs = null; render(); return true; }
+      if (novo) t.obs = novo; else delete t.obs; t.obsEm = new Date().toISOString();
+      if (!gravar(K_TRR, tratosReg)) { tratosReg[t.id] = velho; toast('NÃO SALVOU: o celular está sem espaço.'); return true; }
+      tlEnviar([t]); tlObs = null; render(); toast(novo ? 'Observação salva ✓' : 'Observação apagada.'); return true;
+    }
     case 'tl-outro': tl.outro = !tl.outro; render(); if (tl.outro) setTimeout(() => $('#tl-outro')?.focus(), 60); return true;
     case 'tl-salvar': {
       if (tl.outro && !separaNomes(tl.outroTxt).length) { toast('Escreva quem tratou.'); $('#tl-outro')?.focus(); return true; }
@@ -1466,6 +1498,7 @@ function telaEstoque() {
     ${dh.lotes.map(x => `<tr><td>${esc(nomeLote(x.l))}</td><td class="b">${!x.conf ? '—' : M.confirmados(h, x.l.aba).some(t => t.un === 'kg') ? nfT(x.tot) + ' kg' : x.tot}</td><td style="font-size:12.5px;color:var(--ink-2)">${fonte(x)}</td></tr>`).join('')}</tbody></table>
     <p class="dica">O estoque desconta <b>só o que os tratadores lançam</b> no app do trato: cada trato salvo (nº de vacas × dieta) sai do estoque na hora. Lote sem trato lançado não desconta. Se esqueceram de lançar, anote em <b>Sobras → Tratos do dia</b>.</p>
   </section>
+  ${(() => { const d = gdDia && gdDia < h ? gdDia : h; return gastoCard(gastoDia(tratosReg, tabelaTrato().lotes, d), { d, hoje: h, nomeLote, cab: tit('estoque', 'Gasto do dia por item') }); })()}
   <section class="card">${tit('ocorr', 'Avisar quando faltar')}
     <div class="chips">${[2, 3, 5, 7].map(v => `<button class="chip" data-eav="${v}" aria-pressed="${av === v && !est.avOutro}">${v} dias</button>`).join('')}<button class="chip" data-eav="outro" aria-pressed="${!!est.avOutro}">Outro</button></div>
     ${est.avOutro ? `<div class="f" style="margin-top:10px;max-width:200px"><label for="est-av">Outro: quantos dias antes?</label><input class="num" id="est-av" inputmode="numeric" maxlength="2" value="${est.avOutro ? av : ''}"></div>` : ''}
@@ -1557,6 +1590,7 @@ function estClique(b, d) {
     case 'est-fechar': estAberto = null; lembAberto = null; estApagar = null; movsTodos = null; render(); return true;
     case 'lb-abrir': lembAberto = d.id; lembF = null; render(); setTimeout(() => $('.lemb-b')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 40); return true;
     case 'lb-fechar': lembAberto = null; render(); return true;
+    case 'gd-ant': case 'gd-prox': { const h = hoje(), dd = gdDia && gdDia < h ? gdDia : h, nd = maisDias(dd, d.act === 'gd-ant' ? -1 : 1); gdDia = nd >= h ? null : nd; render(); return true; }
     case 'est-rel': view = 'relatorio'; render(); setTimeout(() => $('#rel-est')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60); return true;
     case 'est-mtodos': movsTodos = movsTodos === d.id ? null : d.id; render(); return true;
     case 'est-apg': estApagar = d.id; render(); return true;
@@ -1696,6 +1730,7 @@ document.addEventListener('input', e => {
   if (e.target.dataset && e.target.dataset.tl && tl) { tl.v[e.target.dataset.tl] = e.target.value.split(',')[0].replace(/\D/g, '').slice(0, /NOVILH/i.test(e.target.dataset.tl) ? 5 : 3); return; }
   if (e.target.id === 't-peso') { gravar(K_PESO, +e.target.value.split(',')[0].replace(/\D/g, '').slice(0, 5) || ''); const x = $('#t-peso-tab'); if (x) x.outerHTML = dietaPeso(loteAtual()); return; }
   if (e.target.id === 'tl-outro' && tl) { tl.outroTxt = e.target.value; return; }
+  if (e.target.id === 'tl-obs-txt' && tlObs) { tlObs.txt = e.target.value; return; }
   if (sbInput(e) || estInput(e)) return;
   if (e.target.id === 'per-de' || e.target.id === 'per-ate') {
     if (e.target.id === 'per-de') perDe = e.target.value; else perAte = e.target.value;
