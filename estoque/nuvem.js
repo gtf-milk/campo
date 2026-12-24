@@ -187,9 +187,12 @@ function escrever(ops) {
 }
 
 // banco → celular
+let idsBanco = null; // o que o banco tem agora (para mostrar onde estão os dias)
+export const nuvemIds = () => idsBanco;
 function receber(snap) {
   const remoto = {};
   snap.forEach(d => { const x = d.data(); if (x && 'd' in x) remoto[d.id] = x.d; });
+  if (!snap.metadata || !snap.metadata.fromCache) idsBanco = Object.keys(remoto);
   if (!juntou) {
     if (snap.metadata && snap.metadata.fromCache) { status('lendo'); return; } // espera a resposta do servidor antes de juntar
     const m = juntar(remoto); juntou = true; ouvirCampo(); if (m) aoMudar(); // depois de juntar: o que o app mudar já vai para o banco

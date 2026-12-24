@@ -16,7 +16,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
 import { gastoDia, gastoCard, GD_CSS } from './gasto-dia.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${GD_CSS}</style>`);
 let gdDia = null; // dia aberto no "Gasto do dia por item" (null = hoje)
-import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoZerar, campoApagarDocs, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES } from './nuvem.js';
+import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoZerar, campoApagarDocs, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES, nuvemIds } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -375,12 +375,29 @@ function atualizarPeriodo() { // sem redesenhar a tela (não fecha o calendário
   if (f) { f.textContent = p.erro || ''; f.hidden = !p.erro; }
 }
 
+// onde estão os dias de leite: no celular (salvos e não salvos), no banco e nas cópias guardadas
+function ondeDias() {
+  const ids = nuvemIds(), banco = ids ? ids.filter(i => i.startsWith('dia_')).map(i => i.slice(4)) : null;
+  const bak = (ler('prod.backup.v1', []) || []).filter(b => b && b.dados && b.dados['prod.dias.v1']);
+  const ult = bak[bak.length - 1], copia = ult ? ult.dados['prod.dias.v1'] || {} : {};
+  const meses = [...new Set([...Object.keys(dias), ...Object.keys(rasc), ...(banco || []), ...Object.keys(copia)].map(mesDe))].sort().reverse().slice(0, 4);
+  const conta = (l, m) => l.filter(k => mesDe(k) === m).length;
+  const falta = Object.keys(copia).filter(k => !dias[k]);
+  return `<section class="card">${tit('planilha', 'Onde estão os dias de leite')}
+    <div class="tab-x"><table class="tab"><thead><tr><th>Mês</th><th>Salvos no celular</th><th>Não salvos</th><th>No banco</th></tr></thead><tbody>
+      ${meses.map(m => `<tr><td>${nomeMes(m).replace(' de ', '/')}</td><td class="b">${conta(Object.keys(dias), m)}</td><td>${conta(Object.keys(rasc), m)}</td><td>${banco ? conta(banco, m) : '—'}</td></tr>`).join('') || '<tr><td colspan="4">Nenhum dia no celular.</td></tr>'}
+    </tbody></table></div>
+    <p class="dica" style="margin:8px 0 0">${banco ? 'Banco lido agora.' : nuvem.estado === 'desligado' || nuvem.estado === 'saiu' ? 'Entre na conta para ver o que tem no banco.' : 'Lendo o banco…'}${bak.length ? ` · Cópias guardadas no celular: ${bak.length} (a última de ${quando(ult.em)}).` : ''}</p>
+    ${falta.length ? `<button class="btn amb full" style="margin-top:10px" data-act="copia-voltar">Trazer de volta ${falta.length === 1 ? '1 dia' : falta.length + ' dias'} da cópia</button>` : ''}
+  </section>`;
+}
 function telaPlanilha() {
   const ult = ler(K_EXP, null);
   const semPend = Object.keys(SEMENTE).filter(k => !dias[k]).length;
   const velha = !ult || (Date.now() - new Date(ult).getTime()) / 864e5 > 7;
   const pend = Object.keys(rasc).sort();
   return `
+  ${TRATO ? '' : ondeDias()}
   ${pend.length ? `<div class="aviso alt"><b>${pend.length === 1 ? '1 dia NÃO salvo' : pend.length + ' dias NÃO salvos'}</b> (não vão para a planilha):<div class="chips" style="margin-top:8px">${pend.map(k => { const d = deIso(k); return `<button class="chip mini" data-abrir="${k}">${d.getDate()}/${pad(d.getMonth() + 1)}</button>`; }).join('')}</div></div>` : ''}
   ${semPend && !ler(K_SEM, false) ? `<div class="aviso"><b>Trazer os dados da planilha do Paulo?</b><br>São ${Object.keys(SEMENTE).length} dias já preenchidos (outubro e novembro de 2026).<div class="row" style="margin-top:10px"><button class="btn amb" data-act="semente">Trazer</button><button class="btn lin" data-act="semente-nao">Agora não</button></div></div>` : ''}
   <section class="card">${tit('planilha', 'Gerar a planilha do Excel')}
@@ -1853,6 +1870,13 @@ document.addEventListener('click', async e => {
       let c = 0; for (const [k, r] of Object.entries(SEMENTE)) if (!dias[k]) { dias[k] = { ...r }; c++; }
       salvarTudo(); gravar(K_SEM, true); render(); toast(`${c} dias trazidos da planilha do Paulo.`); return;
     }
+    case 'copia-voltar': { // só traz os dias que não estão no celular (não troca nenhum)
+      const bak = (ler('prod.backup.v1', []) || []).filter(b => b && b.dados && b.dados['prod.dias.v1']), c = bak.length ? bak[bak.length - 1].dados['prod.dias.v1'] : {};
+      let nv = 0; for (const [k, r] of Object.entries(c || {})) if (!dias[k]) { dias[k] = r; nv++; }
+      if (!nv) { toast('Nada para trazer.'); return; }
+      if (!salvarTudo()) { toast('NÃO SALVOU: o celular está sem espaço.'); return; }
+      render(); toast(`${nv} dias trazidos de volta ✓`); return;
+    }
     case 'semente-nao': gravar(K_SEM, true); render(); return;
     case 'exp-share': case 'exp-baixar': exportar(d.act === 'exp-share', b); return;
   }
@@ -1927,7 +1951,7 @@ else nuvemCampo(docs => { // Produção diária: quem tratou em cada dia, do app
   gravar(K_EQTR, out);
   if (puxarTratadores() && view === 'lancar' && !conf && !document.activeElement?.matches('input,textarea')) render();
 });
-nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta') renderSeguro(); });
+nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta' || view === 'planilha') renderSeguro(); });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;
