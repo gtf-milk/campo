@@ -100,7 +100,7 @@ export async function campoGravar(docs) { // docs: { docId: { tipo, tratador, di
   catch (e) { console.warn('trato_campo', e && e.code); return false; }
 }
 function ouvirCampo() {
-  if (!aoCampo || APP.id !== 'trato' || !db) return;
+  if (!aoCampo || !db) return; // Trato e Estoque: tudo dos tratadores; Produção diária: só quem tratou em cada dia
   if (pararCampo) { pararCampo(); pararCampo = null; }
   clearTimeout(tentarCampo);
   pararCampo = FB.onSnapshot(FB.collection(db, 'trato_campo'), { includeMetadataChanges: false }, snap => {

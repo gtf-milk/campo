@@ -79,6 +79,15 @@ function anterior(dia) { // último dia antes de "dia" que tem número de vacas
   const ks = Object.keys(dias).filter(k => k < dia && n(dias[k].vacas) != null).sort();
   return ks.length ? dias[ks[ks.length - 1]] : null;
 }
+// Tratador do dia: vem sozinho do app do trato (quem os tratadores marcaram lá), enquanto o dia não está salvo e você não mexeu
+const K_EQTR = 'prod.equipeTrato.v1';
+function puxarTratadores() {
+  if (!form || modo === 'salvo' || form._tratMexido) return false;
+  if ((form.tratador || '').trim() && !form._tratAuto) return false;
+  const l = (ler(K_EQTR, {}) || {})[diaSel]; if (!l || !l.length) return false;
+  const nv = nomesUnicos(l).join('/'); if (nv === form.tratador) return false;
+  form.tratador = nv; form._tratAuto = true; return true;
+}
 function abrirDia(dia) {
   if (form && diaSel !== dia && rasc[diaSel]) { const d0 = deIso(diaSel); toast(`O dia ${d0.getDate()}/${pad(d0.getMonth() + 1)} ficou SEM SALVAR.`); }
   diaSel = dia; conf = null; outroTrat = false;
@@ -90,6 +99,7 @@ function abrirDia(dia) {
     form = { vacas: a.vacas ?? '', descarte: a.descarte ?? '', _herdado: true }; modo = 'novo';
   }
   lerOcorr(form.ocorrencias);
+  puxarTratadores();
 }
 function tratadores() {
   const usados = new Set(TRAT_PADRAO.concat(ler(K_TRAT, [])));
@@ -217,6 +227,7 @@ function telaLancar() {
   </section>
   <section class="card">${tit('tratador', 'Tratador')}
     <div class="chips">${trats.concat(extras).map(t => `<button class="chip" data-trat="${esc(t)}" aria-pressed="${sel.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="outro-trat" aria-pressed="${outroTrat}">Outro</button></div>
+    ${r._tratAuto && !r._tratMexido && modo !== 'salvo' && (r.tratador || '').trim() ? `<p class="dica" id="trat-auto" style="margin:8px 0 0">✓ Veio do app do trato: quem os tratadores marcaram neste dia. Toque num nome para mudar.</p>` : ''}
     ${outroTrat ? `<div class="f" style="margin-top:10px"><label for="f-trat-outro">Outro: quem foi?</label><div class="row"><input class="txt" id="f-trat-outro" placeholder="Nome" style="flex:1"><button class="btn pri" data-act="add-trat" style="flex:0 0 auto">Pôr</button></div></div>` : ''}
   </section>
   <section class="card">${tit('ocorr', 'Ocorrências')}
@@ -1772,7 +1783,7 @@ document.addEventListener('click', async e => {
   if (d.trat) {
     const sel = String(form.tratador || '').split('/').map(s => s.trim()).filter(Boolean);
     const i = sel.indexOf(d.trat); i >= 0 ? sel.splice(i, 1) : sel.push(d.trat);
-    form.tratador = sel.join('/'); b.setAttribute('aria-pressed', i < 0); guardarRascunho(); return;
+    form.tratador = sel.join('/'); form._tratMexido = true; b.setAttribute('aria-pressed', i < 0); $('#trat-auto')?.remove(); guardarRascunho(); return;
   }
   if (d.oc) {
     const i = oc.sel.indexOf(d.oc); i >= 0 ? oc.sel.splice(i, 1) : oc.sel.push(d.oc);
@@ -1802,7 +1813,7 @@ document.addEventListener('click', async e => {
       if (!nome) { toast('Escreva o nome.'); $('#f-trat-outro')?.focus(); return; }
       const novos = ler(K_TRAT, []); if (!novos.includes(nome)) { novos.push(nome); gravar(K_TRAT, novos); }
       const sel = String(form.tratador || '').split('/').map(s => s.trim()).filter(Boolean); if (!sel.includes(nome)) sel.push(nome);
-      form.tratador = sel.join('/'); outroTrat = false; guardarRascunho(); render(); return;
+      form.tratador = sel.join('/'); form._tratMexido = true; outroTrat = false; guardarRascunho(); render(); return;
     }
     case 'salvar': {
       clearTimeout(tRasc);
@@ -1902,6 +1913,20 @@ aplicarCorte();
 montarNav();
 render();
 if (APP.id === 'trato') nuvemCampo(chegouDoCampo);
+else nuvemCampo(docs => { // Produção diária: quem tratou em cada dia, do app do trato (Trato GTF)
+  const por = {}, eq = {};
+  for (const x of Object.values(docs || {})) {
+    const t = x && x.tipo === 'trato' && x.d; if (!t || !t.dia) continue;
+    if (x.sub === 'equipe') { if (Array.isArray(t.equipe) && (!eq[t.dia] || (t.em || '') > eq[t.dia].em)) eq[t.dia] = { nomes: t.equipe, em: t.em || '' }; continue; }
+    if (!t.id || t.cancelado) continue;
+    (por[t.dia] = por[t.dia] || []).push(...(t.equipe && t.equipe.length ? t.equipe : separaNomes(t.tratador).filter(y => !/l[ií]der/i.test(y))));
+  }
+  const out = {};
+  for (const d of new Set([...Object.keys(por), ...Object.keys(eq)])) { const l = nomesUnicos([...(eq[d] ? eq[d].nomes : []), ...(por[d] || [])]); if (l.length) out[d] = l; }
+  if (JSON.stringify(out) === JSON.stringify(ler(K_EQTR, {}))) return;
+  gravar(K_EQTR, out);
+  if (puxarTratadores() && view === 'lancar' && !conf && !document.activeElement?.matches('input,textarea')) render();
+});
 nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta') renderSeguro(); });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
