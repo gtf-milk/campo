@@ -175,16 +175,29 @@ export function nuvemEnviar(k, v) {
   if (!ops.length) return;
   salvarSombra(); escrever(ops);
 }
+// grava no banco. Um documento com problema não trava os outros; se o banco recusar, o que estava no celular
+// continua no celular e vai de novo depois (nunca é apagado por causa de uma gravação que não deu certo)
+const pend = new Set(); // ids gravando agora
 function escrever(ops) {
   for (let i = 0; i < ops.length; i += 400) {
-    const b = FB.writeBatch(db);
+    const b = FB.writeBatch(db), lote = [];
     for (const [t, id, x] of ops.slice(i, i + 400)) {
-      const r = FB.doc(db, COL, id);
-      if (t === 'set') b.set(r, { k: dono(id), d: x, por: nuvem.email, em: FB.serverTimestamp() }); else b.delete(r);
+      try {
+        const r = FB.doc(db, COL, id);
+        if (t === 'set') b.set(r, { k: dono(id), d: x, por: nuvem.email, em: FB.serverTimestamp() }); else b.delete(r);
+        lote.push(id); pend.add(id);
+      } catch (e) { console.warn('não deu para gravar', id, e && e.message); delete sombra[id]; }
     }
-    b.commit().catch(e => { console.warn('gravar', e && e.code); if (e && e.code === 'permission-denied') status('sem-permissao', { erro: e.code }); });
+    if (!lote.length) continue;
+    b.commit().then(() => { for (const id of lote) pend.delete(id); }).catch(e => {
+      for (const id of lote) { pend.delete(id); delete sombra[id]; } salvarSombra();
+      console.warn('gravar', e && e.code); if (e && e.code === 'permission-denied') status('sem-permissao', { erro: e.code });
+    });
   }
+  salvarSombra();
 }
+// os dias de leite são da Produção diária: lá, o banco nunca apaga um dia que está no celular (só quem apaga é o próprio app)
+const guardaDias = id => APP.id !== 'trato' && dono(id) === 'prod.dias.v1';
 
 // banco → celular
 let idsBanco = null; // o que o banco tem agora (para mostrar onde estão os dias)
@@ -195,7 +208,8 @@ function receber(snap) {
   if (!snap.metadata || !snap.metadata.fromCache) idsBanco = Object.keys(remoto);
   if (!juntou) {
     if (snap.metadata && snap.metadata.fromCache) { status('lendo'); return; } // espera a resposta do servidor antes de juntar
-    const m = juntar(remoto); juntou = true; ouvirCampo(); if (m) aoMudar(); // depois de juntar: o que o app mudar já vai para o banco
+    let m; try { m = juntar(remoto); } catch (e) { console.warn('juntar', e); status('erro', { erro: 'juntar' }); return; }
+    juntou = true; ouvirCampo(); if (m) aoMudar(); // depois de juntar: o que o app mudar já vai para o banco
   } else aplicar(remoto);
   status('ok', { ultimo: new Date().toISOString(), erro: '' });
 }
@@ -222,7 +236,7 @@ function juntar(remoto) {
       const l = local[id], r = remoto[id], jl = l === undefined ? null : estavel(l), jr = r === undefined ? null : estavel(r), base = sombra[id] ?? null;
       if (jl === jr) { if (r !== undefined) res[id] = r; continue; }
       if (r === undefined) { // só no celular
-        if (base !== null && base === jl) continue; // já esteve no banco e alguém apagou
+        if (base !== null && base === jl && !guardaDias(id)) continue; // já esteve no banco e alguém apagou
         res[id] = l; ops.push(['set', id, l]);
       } else if (l === undefined) { // só no banco
         if (base !== null && base === jr) { ops.push(['del', id]); continue; } // apagado aqui sem sinal
@@ -246,10 +260,13 @@ function juntar(remoto) {
 function aplicar(remoto) {
   const porK = {}; let mudou = false;
   const ids = new Set([...Object.keys(remoto), ...Object.keys(sombra)]);
+  const devolver = [];
   for (const id of ids) {
+    if (pend.has(id)) continue; // ainda gravando: espera a resposta do banco
     const r = remoto[id], jr = r === undefined ? null : estavel(r);
     if ((sombra[id] ?? null) === jr) continue;
     const k = dono(id); if (!k) continue;
+    if (r === undefined && guardaDias(id)) { const l = achatar(k, ler(k, null))[id]; if (l !== undefined) { devolver.push(['set', id, l]); continue; } }
     (porK[k] = porK[k] || []).push([id, r]);
     if (jr === null) delete sombra[id]; else sombra[id] = jr;
   }
@@ -262,5 +279,6 @@ function aplicar(remoto) {
   }
   guardarCopia('apagado no banco', perdas);
   salvarSombra();
+  if (devolver.length) escrever(devolver);
   if (mudou) aoMudar();
 }
