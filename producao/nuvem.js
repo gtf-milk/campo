@@ -179,9 +179,9 @@ export function nuvemEnviar(k, v) {
 // continua no celular e vai de novo depois (nunca é apagado por causa de uma gravação que não deu certo)
 const pend = new Set(); // ids gravando agora
 function escrever(ops) {
-  for (let i = 0; i < ops.length; i += 400) {
+  for (let i = 0; i < ops.length; i += 150) { // lotes pequenos: o banco recusa lote grande (cada carimbo de hora conta como mais uma gravação)
     const b = FB.writeBatch(db), lote = [];
-    for (const [t, id, x] of ops.slice(i, i + 400)) {
+    for (const [t, id, x] of ops.slice(i, i + 150)) {
       try {
         const r = FB.doc(db, COL, id);
         if (t === 'set') b.set(r, { k: dono(id), d: x, por: nuvem.email, em: FB.serverTimestamp() }); else b.delete(r);
