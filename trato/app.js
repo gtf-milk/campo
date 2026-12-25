@@ -562,8 +562,16 @@ function telaLogin() {
     <p class="dica">Esqueceu a senha? Fale com o Ivonei: ele manda uma nova.</p>
   </section>`;
 }
+// abrindo: se o banco demora (internet fraca ou o celular travou a conexão), não fica parado sem saída
+let lento = false; setTimeout(() => { lento = true; if (conta.estado === 'carregando') render(); }, 8000);
+function telaAbrindo() {
+  if (!lento) return '<p class="dica" style="text-align:center;margin-top:40px">Abrindo…</p>';
+  return `<section class="card">${tit('info', 'Está demorando para abrir')}<p class="dica" style="margin:0 0 14px">O app está esperando o banco da fazenda responder. Confira se tem internet e toque em <b>Tentar de novo</b>. Se continuar assim, feche o app de vez (arraste para cima) e abra de novo.</p>
+    <button class="btn pri full" data-act="recarregar">Tentar de novo</button>
+    <button class="btn lin full" style="margin-top:10px" data-act="sair-sim">Entrar com o usuário de novo</button></section>`;
+}
 function telaSemAcesso() {
-  const m = { 'sem-cadastro': ['Seu usuário não tem acesso ao Trato GTF', 'Fale com o Ivonei para ele cadastrar você em Tratadores.'], bloqueado: ['Seu acesso está bloqueado', 'Fale com o Ivonei.'], 'sem-regra': ['O app ainda não foi liberado no banco da fazenda', 'Fale com o Ivonei: falta ele publicar a regra no Firebase.'], erro: ['Não consegui conferir seu acesso', 'Confira a internet e abra o app de novo.'] }[conta.estado] || ['Sem acesso', 'Fale com o Ivonei.'];
+  const m = { 'sem-cadastro': ['Seu usuário não tem acesso ao Trato GTF', 'Fale com o Ivonei para ele cadastrar você em Tratadores.'], bloqueado: ['Seu acesso está bloqueado', 'Fale com o Ivonei.'], erro: ['Não consegui falar com o banco da fazenda', 'Confira a internet. O app tenta de novo sozinho a cada 30 segundos; ou feche o app de vez e abra de novo.'], 'sem-regra': ['O app ainda não foi liberado no banco da fazenda', 'Fale com o Ivonei: falta ele publicar a regra no Firebase.'], erro: ['Não consegui conferir seu acesso', 'Confira a internet e abra o app de novo.'] }[conta.estado] || ['Sem acesso', 'Fale com o Ivonei.'];
   return `<section class="card">${tit('cadeado', m[0])}<p class="dica" style="margin:0 0 14px">${m[1]} O que já foi anotado neste celular continua guardado.</p>
     <button class="btn lin full" data-act="sair-sim">Sair e entrar com outro usuário</button></section>`;
 }
@@ -593,7 +601,7 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   $('#quem').textContent = cfg ? `Tratador: ${cfg.nome}` : 'GTF Milk';
   $('#aj').hidden = !dentro || view === 'conta';
-  $('#main').innerHTML = conta.estado === 'carregando' ? '<p class="dica" style="text-align:center;margin-top:40px">Abrindo…</p>'
+  $('#main').innerHTML = conta.estado === 'carregando' ? telaAbrindo()
     : conta.estado === 'fora' ? telaLogin() : !dentro ? telaSemAcesso()
     : view === 'conta' ? telaConta() : view === 'sobras' ? telaSobras() : view === 'historico' ? telaHistorico() : telaTrato();
 }
@@ -676,6 +684,7 @@ document.addEventListener('click', async e => {
     }
     case 'eq-trocar': eqF = null; eqTrocar = true; loteSel = null; trVer = null; obsF = null; trConf = null; trAlt = null; trForm = { k: null, v: '', conf: false }; render(); scrollTo(0, 0); return;
     case 'eq-voltar': eqF = null; eqTrocar = false; render(); scrollTo(0, 0); return;
+    case 'recarregar': location.reload(); return;
     case 'hist-atualizar': if (!historicoAtualizar(true)) toast('Entre na conta para ver os tratos dos outros celulares.'); return;
     case 'hv-ir': view = 'historico'; gravar(K_VIEW, view); render(); scrollTo(0, 0); return;
     case 'gd-ant': case 'gd-prox': { const h = hoje(), d = gdDia && gdDia < h ? gdDia : h, nd = maisDias(d, b.dataset.act === 'gd-ant' ? -1 : 1); gdDia = nd >= h ? null : nd < maisDias(h, -60) ? d : nd; render(); return; }

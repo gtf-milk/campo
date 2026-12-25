@@ -22,7 +22,7 @@ export function emailDe(u) {
   return a ? `gtfmilk.campo+${a}@gmail.com` : '';
 }
 
-// conta.estado: carregando | fora | dentro | sem-cadastro | bloqueado | sem-regra
+// conta.estado: carregando | fora | dentro | sem-cadastro | bloqueado | sem-regra | erro
 const p0 = ler(K_PERFIL, null);
 export const conta = { estado: p0 ? 'dentro' : 'carregando', uid: p0 ? p0.uid : '', nome: p0 ? p0.nome : '', usuario: p0 ? p0.usuario : '', papel: p0 ? p0.papel || 'tratador' : '' };
 export const envio = { estado: 'parado', ultimo: ler('tr.nuvem.ultimo', null), faltam: 0, erro: '' };
@@ -42,6 +42,8 @@ async function carregar() {
   FB.onAuthStateChanged(auth, u => {
     if (pararPerfil) { pararPerfil(); pararPerfil = null; }
     if (!u) { pararHistorico(); gravar(K_PERFIL, null); Object.assign(conta, { estado: 'fora', uid: '', nome: '', usuario: '' }); st('parado'); return; }
+    // o administrador não precisa esperar o banco responder para abrir (é só pelo e-mail)
+    if (String(u.email || '').toLowerCase() === ADMIN && conta.estado !== 'dentro') { const q = ler(K_PERFIL, null); abrir(u, (q && q.uid === u.uid && q.nome) || 'Ivonei', u.email, 'administrador'); }
     ouvirPerfil(u);
   });
 }
@@ -56,7 +58,13 @@ function ouvirPerfil(u) {
     if (p.excluido) { fechar('sem-cadastro'); return; }
     if (p.ativo !== true) { fechar('bloqueado'); return; }
     abrir(u, p.nome || '', p.usuario || '', 'tratador');
-  }, e => { fechar((e && e.code) === 'permission-denied' ? 'sem-regra' : 'erro'); });
+  }, e => {
+    pararPerfil = null;
+    if ((e && e.code) === 'permission-denied') { fechar('sem-regra'); return; }
+    // sem internet, banco ocupado ou fora do ar: quem já estava dentro continua anotando no celular; tenta de novo daqui a pouco
+    if (conta.estado !== 'dentro') { Object.assign(conta, { estado: 'erro' }); st('erro', { erro: (e && e.code) || 'erro' }); }
+    setTimeout(() => { if (!pararPerfil && auth && auth.currentUser) ouvirPerfil(auth.currentUser); }, 30000);
+  });
 }
 function abrir(u, nome, usuario, papel) {
   Object.assign(conta, { estado: 'dentro', uid: u.uid, nome, usuario, papel });
@@ -73,7 +81,7 @@ async function lider(u) {
   fechar('sem-cadastro');
 }
 function fechar(estado) { // sem acesso: para de enviar e de ler (o que está no celular continua guardado)
-  pararHistorico(); gravar(K_PERFIL, null);
+  pararHistorico(); if (estado !== 'erro') gravar(K_PERFIL, null);
   Object.assign(conta, { estado, nome: '', usuario: '' }); st('parado');
 }
 export async function entrar(usuario, senha) {
@@ -163,7 +171,7 @@ function pararHistorico() { if (pararH) { pararH(); pararH = null; } }
 let reH = 0;
 export function historicoAtualizar(forca) {
   if (!db || conta.estado !== 'dentro') return false;
-  if (!forca && Date.now() - reH < 20000) return false;
+  if (!forca && Date.now() - reH < 60000) return false;
   reH = Date.now(); clearTimeout(tentaH); pararHistorico(); historico.buscando = true; aoMudar(); ouvirHistorico();
   setTimeout(() => { if (historico.buscando) { historico.buscando = false; aoMudar(); } }, 12000); // sem internet: não fica "buscando" para sempre
   return true;
@@ -175,5 +183,4 @@ export function envioIniciar(f, cb, apagou, cortou) {
   addEventListener('online', () => { envioAgendar(500); historicoAtualizar(true); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { envioAgendar(800); historicoAtualizar(); } });
   addEventListener('pageshow', e => { if (e.persisted) historicoAtualizar(); });
-  setInterval(() => { if (!document.hidden) historicoAtualizar(true); }, 5 * 60000); // com o app aberto na tela: confere de novo a cada 5 min
 }
