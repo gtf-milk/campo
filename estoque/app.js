@@ -16,7 +16,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>${HV_CSS}</style>`);
 import { gastoDia, gastoCard, GD_CSS } from './gasto-dia.js';
 document.head.insertAdjacentHTML('beforeend', `<style>${GD_CSS}</style>`);
 let gdDia = null; // dia aberto no "Gasto do dia por item" (null = hoje)
-import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoZerar, campoApagarDocs, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES, nuvemIds } from './nuvem.js';
+import { nuvem, nuvemIniciar, nuvemCampo, campoGravar, campoZerar, campoApagarDocs, nuvemEnviar, nuvemTentarDeNovo, entrar, sair, esqueci, REGRA, ADMIN, CHAVES, nuvemIds, nuvemFaltam } from './nuvem.js';
 
 const K_TRATO = 'prod.trato.v1', K_TVACAS = 'prod.trato.vacas', K_TLOTE = 'prod.trato.lote', K_TTRATOS = 'prod.trato.tratos';
 const K_DIAS = 'prod.dias.v1', K_EXP = 'prod.ultimaPlanilha', K_SEM = 'prod.semente.v1', K_TRAT = 'prod.tratadores';
@@ -158,7 +158,8 @@ function marcarEstado() {
 }
 function estadoHtml() {
   const r = dias[diaSel];
-  if (modo === 'salvo') return `<div class="aviso ok estado" id="estado"><b>✓ Dia salvo</b>${r && (r.salvoEm || r.atualizado) ? ` em ${quando(r.salvoEm || r.atualizado)}` : ''}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<div style="margin-top:10px"><button class="btn lin" data-act="alterar" style="padding:9px 14px;font-size:15px">Alterar este dia</button></div></div>`;
+  const falta = nuvemFaltam(K_DIAS), noBanco = falta && !falta.includes(diaSel);
+  if (modo === 'salvo') return `<div class="aviso ok estado" id="estado"><b>✓ Dia salvo</b>${r && (r.salvoEm || r.atualizado) ? ` em ${quando(r.salvoEm || r.atualizado)}` : ''}${TRATO ? '' : falta === null ? '' : noBanco ? ' · <b>no banco ✓</b>' : '<br><small><b>Ainda só no celular:</b> vai para o banco assim que tiver internet.</small>'}${r && r.alteradoEm ? `<br><small>Alterado em ${quando(r.alteradoEm)}</small>` : ''}<div style="margin-top:10px"><button class="btn lin" data-act="alterar" style="padding:9px 14px;font-size:15px">Alterar este dia</button></div></div>`;
   if (modo === 'editando') return `<div class="aviso estado alt" id="estado"><b>Alterando um dia já salvo.</b><br><small>A mudança só vale quando você tocar em <b>Salvar alteração</b>.</small></div>`;
   if (rasc[diaSel]) return `<div class="aviso estado alt" id="estado"><b>Ainda NÃO salvo.</b><br><small>Confira os números e toque em <b>Salvar o dia</b> lá embaixo.</small></div>`;
   return `<span id="estado" hidden></span>`;
@@ -189,6 +190,11 @@ const tit = (k, t) => `<h2><span class="ico">${ic(k)}</span><span>${t}</span></h
 function avisoTrest() {
   if (TRATO || ler('prod.aviso.trest', false)) return '';
   return `<div class="aviso aviso-trest"><img src="../estoque/icons/icon-192.png" alt=""><span><b>Dieta, sobras e estoque mudaram de app</b><br><small>Agora ficam no app <b>Trato e Estoque</b>. Este fica só para o leite.</small><br><a class="btn amb" style="margin-top:8px;padding:8px 12px;font-size:14px" href="../estoque/">Abrir o Trato e Estoque</a> <button class="hoje-btn" data-act="trest-ok">Entendi</button></span></div>`;
+}
+// aviso no topo: dia salvo que ainda não chegou no banco
+function avisoBanco() {
+  if (TRATO) return ''; const f = nuvemFaltam(K_DIAS); if (!f || !f.length) return '';
+  return `<div class="aviso alt" id="aviso-banco"><b>${f.length === 1 ? '1 dia salvo ainda não chegou' : f.length + ' dias salvos ainda não chegaram'} no banco.</b><br><small>Eles estão guardados neste celular e vão sozinhos quando tiver internet. Não saia da conta nem apague o app até sumir este aviso.</small></div>`;
 }
 function telaLancar() {
   const r = form, c = contas(r), a = anterior(diaSel), ex = !!dias[diaSel];
@@ -1666,12 +1672,15 @@ function marcarNuvem() {
   const sub = $('#sub-hd'); if (sub) sub.textContent = nuvem.estado === 'ok' ? 'GTF Milk · banco da fazenda' : APP.sub;
 }
 const ERRO_LOGIN = { 'auth/invalid-credential': 'E-mail ou senha errados.', 'auth/wrong-password': 'E-mail ou senha errados.', 'auth/user-not-found': 'Esse e-mail não tem conta no GTF Milk.', 'auth/invalid-email': 'E-mail inválido.', 'auth/too-many-requests': 'Muitas tentativas. Espere uns minutos.', 'auth/network-request-failed': 'Sem internet agora. Tente com sinal.', 'auth/user-disabled': 'Essa conta está desativada.' };
+const semLogin = () => !TRATO && (nuvem.estado === 'desligado' || nuvem.estado === 'saiu');
+let eraParede = null;
 function telaConta() {
   const e = nuvem.estado, adm = nuvem.email === ADMIN;
   const regra = `<details class="regra" ${ct.regraAberta ? 'open' : ''}><summary>Ver o bloco da regra</summary><pre id="regra-txt">${esc(REGRA)}</pre><button class="btn lin full" data-act="regra-copiar">Copiar o bloco</button></details>`;
   if (e === 'desligado' || e === 'saiu' || e === 'entrando') return `
   <section class="card">${tit('nuvem', 'Entrar com a conta do GTF Milk')}
-    <p class="dica" style="margin:0 0 12px">Com o login, a produção, as sobras, o estoque e os relatórios ficam no <b>banco da fazenda</b>: iguais para você, a Ana, o Fahdo e quem tiver acesso no GTF Milk. Sem login, ficam só neste celular.</p>
+    ${TRATO ? `<p class="dica" style="margin:0 0 12px">Com o login, a produção, as sobras, o estoque e os relatórios ficam no <b>banco da fazenda</b>: iguais para você, a Ana, o Fahdo e quem tiver acesso no GTF Milk. Sem login, ficam só neste celular.</p>`
+      : `<div class="aviso alt" style="margin:0 0 12px"><b>Para usar a Produção diária, entre com a conta.</b><br><small>Assim cada dia salvo vai na hora para o banco da fazenda e não se perde se algo acontecer com o celular.</small></div>`}
     <div class="f"><label for="ct-email">Usuário ou e-mail do GTF Milk</label><input class="txt" id="ct-email" type="text" inputmode="email" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" placeholder="ex.: ana" value="${esc(ct.email)}"></div>
     <div class="f" style="margin-top:10px"><label for="ct-senha">Senha do GTF Milk</label><input class="txt" id="ct-senha" type="password" autocomplete="current-password"></div>
     ${ct.msg ? `<p class="dica" style="color:var(--danger);font-weight:700">${esc(ct.msg)}</p>` : ''}
@@ -1706,7 +1715,8 @@ async function contaClique(b, d) {
       try { await esqueci(em); toast('Mandamos um link para trocar a senha. Veja o e-mail.'); ct.msg = ''; } catch (e) { ct.msg = ERRO_LOGIN[e && e.code] || 'Não consegui mandar o e-mail.'; render(); }
       return true;
     }
-    case 'ct-sair': await sair(); render(); toast('Saiu da conta. Os dados continuam neste celular.'); return true;
+    case 'ct-sair': { const f = TRATO ? null : nuvemFaltam(K_DIAS); if (f && f.length) { toast(`Ainda tem ${f.length === 1 ? '1 dia' : f.length + ' dias'} que não chegou no banco. Espere ter internet para sair.`); return true; } }
+      await sair(); render(); toast('Saiu da conta. Os dados continuam neste celular.'); return true;
     case 'ct-tentar': nuvemTentarDeNovo(); render(); return true;
     case 'regra-copiar': {
       ct.regraAberta = true;
@@ -1741,7 +1751,10 @@ function montarNav() {
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   if (view === 'lancar' && !form) abrirDia(diaSel);
-  $('#main').innerHTML = view === 'lancar' ? avisoTrest() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? (TRATO ? bannerEstoque() + telaTrato() : telaTratoAbas()) : view === 'sobras' ? bannerEstoque() + telaSobras() : view === 'relatorio' ? telaRelatorio() : view === 'estoque' ? telaEstoque() : view === 'conta' ? telaConta() : telaPlanilha();
+  // Produção diária: só com login (assim cada dia salvo vai na hora para o banco da fazenda e não fica só no celular)
+  const parede = semLogin(); $('nav').hidden = parede;
+  if (parede) { $('#main').innerHTML = telaConta(); marcarNuvem(); marcarEstado(); return; }
+  $('#main').innerHTML = view === 'lancar' ? avisoTrest() + avisoBanco() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? (TRATO ? bannerEstoque() + telaTrato() : telaTratoAbas()) : view === 'sobras' ? bannerEstoque() + telaSobras() : view === 'relatorio' ? telaRelatorio() : view === 'estoque' ? telaEstoque() : view === 'conta' ? telaConta() : telaPlanilha();
   marcarNuvem();
   marcarEstado();
 }
@@ -1951,7 +1964,7 @@ else nuvemCampo(docs => { // Produção diária: quem tratou em cada dia, do app
   gravar(K_EQTR, out);
   if (puxarTratadores() && view === 'lancar' && !conf && !document.activeElement?.matches('input,textarea')) render();
 });
-nuvemIniciar(recarregar, () => { marcarNuvem(); if (view === 'conta' || view === 'planilha') renderSeguro(); });
+nuvemIniciar(recarregar, () => { marcarNuvem(); const p = semLogin(); if (view === 'lancar' && !p) { const e = $('#estado'); if (e && modo === 'salvo') e.outerHTML = estadoHtml(); const a = $('#aviso-banco'), h = avisoBanco(); if (a) a.outerHTML = h || ''; else if (h) $('#main').insertAdjacentHTML('afterbegin', h); } if (view === 'conta' || view === 'planilha' || p || p !== eraParede) renderSeguro(); eraParede = p; });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;

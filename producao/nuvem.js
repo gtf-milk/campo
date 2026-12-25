@@ -168,7 +168,7 @@ export async function esqueci(email) { await carregarFB(); await FB.sendPassword
 
 // celular → banco: só o que mudou desde a última vez
 export function nuvemEnviar(k, v) {
-  if (!db || !CHAVES.includes(k) || !juntou || (nuvem.estado !== 'ok' && nuvem.estado !== 'lendo')) return;
+  if (!db || !CHAVES.includes(k) || !juntou || !['ok', 'lendo', 'sem-permissao', 'erro'].includes(nuvem.estado)) return; // recusou antes: tenta de novo
   const novo = achatar(k, v), ops = [];
   for (const [id, x] of Object.entries(novo)) { const j = estavel(x); if (sombra[id] !== j) { ops.push(['set', id, x]); sombra[id] = j; } }
   for (const id of Object.keys(sombra)) if (dono(id) === k && !(id in novo)) { ops.push(['del', id]); delete sombra[id]; }
@@ -189,12 +189,22 @@ function escrever(ops) {
       } catch (e) { console.warn('não deu para gravar', id, e && e.message); delete sombra[id]; }
     }
     if (!lote.length) continue;
-    b.commit().then(() => { for (const id of lote) pend.delete(id); }).catch(e => {
-      for (const id of lote) { pend.delete(id); delete sombra[id]; } salvarSombra();
+    b.commit().then(() => { for (const id of lote) pend.delete(id); if (nuvem.estado === 'sem-permissao' || nuvem.estado === 'erro') status('ok', { erro: '' }); else aoEstado(); }).catch(e => {
+      for (const id of lote) { pend.delete(id); delete sombra[id]; } salvarSombra(); aoEstado();
       console.warn('gravar', e && e.code); if (e && e.code === 'permission-denied') status('sem-permissao', { erro: e.code });
     });
   }
   salvarSombra();
+}
+// o banco já confirmou este registro (gravou e respondeu)? — para o app mostrar "no banco ✓" ou "só no celular"
+// o que não chegou no banco vai de novo: quando a internet volta, ao voltar para a tela e a cada minuto
+function reenviar() { if (!db || !juntou || pend.size) return; for (const k of CHAVES) nuvemEnviar(k, ler(k, null)); }
+addEventListener('online', () => setTimeout(reenviar, 1500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(reenviar, 1500); });
+setInterval(reenviar, 60000);
+export function nuvemFaltam(k) {
+  if (!db || !juntou || !MAPAS[k]) return null;
+  const loc = achatar(k, ler(k, null)); return Object.keys(loc).filter(id => pend.has(id) || sombra[id] !== estavel(loc[id])).map(id => id.slice(MAPAS[k].length));
 }
 // os dias de leite são da Produção diária: lá, o banco nunca apaga um dia que está no celular (só quem apaga é o próprio app)
 const guardaDias = id => APP.id !== 'trato' && dono(id) === 'prod.dias.v1';
