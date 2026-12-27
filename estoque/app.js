@@ -233,7 +233,7 @@ function telaLancar() {
   </section>
   <section class="card">${tit('tratador', 'Tratador')}
     <div class="chips">${trats.concat(extras).map(t => `<button class="chip" data-trat="${esc(t)}" aria-pressed="${sel.includes(t)}">${esc(t)}</button>`).join('')}<button class="chip" data-act="outro-trat" aria-pressed="${outroTrat}">Outro</button></div>
-    ${r._tratAuto && !r._tratMexido && modo !== 'salvo' && (r.tratador || '').trim() ? `<p class="dica" id="trat-auto" style="margin:8px 0 0">✓ Veio do app do trato: quem os tratadores marcaram neste dia. Toque num nome para mudar.</p>` : ''}
+    ${TRATO ? '' : dicaTrato(r)}
     ${outroTrat ? `<div class="f" style="margin-top:10px"><label for="f-trat-outro">Outro: quem foi?</label><div class="row"><input class="txt" id="f-trat-outro" placeholder="Nome" style="flex:1"><button class="btn pri" data-act="add-trat" style="flex:0 0 auto">Pôr</button></div></div>` : ''}
   </section>
   <section class="card">${tit('ocorr', 'Ocorrências')}
@@ -1672,6 +1672,17 @@ function marcarNuvem() {
   const sub = $('#sub-hd'); if (sub) sub.textContent = nuvem.estado === 'ok' ? 'GTF Milk · banco da fazenda' : APP.sub;
 }
 const ERRO_LOGIN = { 'auth/invalid-credential': 'E-mail ou senha errados.', 'auth/wrong-password': 'E-mail ou senha errados.', 'auth/user-not-found': 'Esse e-mail não tem conta no GTF Milk.', 'auth/invalid-email': 'E-mail inválido.', 'auth/too-many-requests': 'Muitas tentativas. Espere uns minutos.', 'auth/network-request-failed': 'Sem internet agora. Tente com sinal.', 'auth/user-disabled': 'Essa conta está desativada.' };
+// embaixo do Tratador: de onde veio (ou por que ainda não veio) do app do trato, com o botão para puxar
+function dicaTrato(r) {
+  if (modo === 'salvo') return '';
+  if (r._tratAuto && !r._tratMexido && (r.tratador || '').trim()) return `<p class="dica" id="trat-auto" style="margin:8px 0 0">✓ Veio do app do trato: quem os tratadores marcaram neste dia. Toque num nome para mudar.</p>`;
+  const l = (ler(K_EQTR, {}) || {})[diaSel];
+  const pq = semLogin() ? '' : nuvem.campo && nuvem.campo !== 'ok' ? `Não consegui ler o app do trato agora (${esc(nuvem.campo)}).`
+    : nuvem.campo !== 'ok' ? 'Lendo o app do trato…'
+    : l && l.length ? `No app do trato: <b>${esc(nomesUnicos(l).join(', '))}</b>.`
+    : `No app do trato ainda ninguém marcou os tratadores ${diaSel === hoje() ? 'de hoje' : 'deste dia'}. Quando marcarem lá, aparece aqui sozinho.`;
+  return `<div class="trat-puxa" style="margin-top:8px"><p class="dica" style="margin:0">${pq}</p>${l && l.length ? '<button class="btn lin" style="margin-top:8px" data-act="trat-puxar">Puxar do app do trato</button>' : ''}</div>`;
+}
 const semLogin = () => !TRATO && (nuvem.estado === 'desligado' || nuvem.estado === 'saiu');
 let eraParede = null;
 function telaConta() {
@@ -1837,6 +1848,8 @@ document.addEventListener('click', async e => {
     case 'hoje': abrirDia(hoje()); render(); return;
     case 'mes': { const m = mesMais(mesSel, +d.d); if (m > mesDe(hoje())) return; mesSel = m; pontoSel = null; render(); return; }
     case 'oc-outros': oc.outros = !oc.outros; comporOcorr(); guardarRascunho(); render(); if (oc.outros) setTimeout(() => $('#f-oc-outros')?.focus(), 50); return;
+    case 'trat-puxar': { const l = (ler(K_EQTR, {}) || {})[diaSel]; if (!l || !l.length) { toast('No app do trato não tem tratadores marcados neste dia.'); return; }
+      form.tratador = nomesUnicos(l).join('/'); form._tratAuto = true; form._tratMexido = false; guardarRascunho(); render(); toast('Tratadores puxados do app do trato ✓'); return; }
     case 'outro-trat': outroTrat = !outroTrat; render(); if (outroTrat) setTimeout(() => $('#f-trat-outro')?.focus(), 50); return;
     case 'add-trat': {
       const nome = ($('#f-trat-outro')?.value || '').trim().replace(/\//g, ' ');
@@ -1964,7 +1977,7 @@ else nuvemCampo(docs => { // Produção diária: quem tratou em cada dia, do app
   gravar(K_EQTR, out);
   if (puxarTratadores() && view === 'lancar' && !conf && !document.activeElement?.matches('input,textarea')) render();
 });
-nuvemIniciar(recarregar, () => { marcarNuvem(); const p = semLogin(); if (view === 'lancar' && !p) { const e = $('#estado'); if (e && modo === 'salvo') e.outerHTML = estadoHtml(); const a = $('#aviso-banco'), h = avisoBanco(); if (a) a.outerHTML = h || ''; else if (h) $('#main').insertAdjacentHTML('afterbegin', h); } if (view === 'conta' || view === 'planilha' || p || p !== eraParede) renderSeguro(); eraParede = p; });
+nuvemIniciar(recarregar, () => { marcarNuvem(); const p = semLogin(); if (view === 'lancar' && !p) { const tp = $('.trat-puxa'); if (tp && form) tp.outerHTML = dicaTrato(form); const e = $('#estado'); if (e && modo === 'salvo') e.outerHTML = estadoHtml(); const a = $('#aviso-banco'), h = avisoBanco(); if (a) a.outerHTML = h || ''; else if (h) $('#main').insertAdjacentHTML('afterbegin', h); } if (view === 'conta' || view === 'planilha' || p || p !== eraParede) renderSeguro(); eraParede = p; });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;
