@@ -128,6 +128,11 @@ async function carregarFB() {
     if (!u) { status(ler(K_ON, false) ? 'saiu' : 'desligado', { email: '' }); return; }
     gravarLocal(K_ON, true);
     status('lendo', { email: u.email || '' });
+    if (APP.id === 'trato' && String(u.email || '').toLowerCase() !== ADMIN) {
+      // quem foi liberado "só a Produção diária" (ex.: quem lança o leite) não entra no Trato e Estoque
+      FB.getDoc(FB.doc(db, 'usuarios', u.uid)).then(sn => { const q = sn.exists() ? sn.data() : null; if (q && q.soLeite) status('so-leite', { email: u.email || '' }); else ouvir(); }).catch(() => ouvir());
+      return;
+    }
     ouvir();
   });
   return FB;

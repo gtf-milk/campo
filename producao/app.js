@@ -1665,7 +1665,7 @@ function estChange(e) {
 
 // ---------- conta do GTF Milk e banco da fazenda ----------
 let ct = { email: '', msg: '', regraAberta: false };
-const ESTADO_TXT = { desligado: 'Entrar', entrando: 'Entrando', lendo: 'Conectando', ok: 'Banco', 'sem-permissao': 'Sem acesso', erro: 'Sem sinal', saiu: 'Entrar' };
+const ESTADO_TXT = { desligado: 'Entrar', entrando: 'Entrando', lendo: 'Conectando', ok: 'Banco', 'sem-permissao': 'Sem acesso', 'so-leite': 'Sem acesso', erro: 'Sem sinal', saiu: 'Entrar' };
 function marcarNuvem() {
   const b = $('#conta-b'); if (!b) return;
   b.dataset.st = nuvem.estado; b.querySelector('span').textContent = ESTADO_TXT[nuvem.estado] || '';
@@ -1702,9 +1702,11 @@ function telaConta() {
   const cab = `<section class="card">${tit('nuvem', 'Conta do GTF Milk')}<p style="margin:0 0 6px"><b>${esc(nuvem.email)}</b></p>`;
   if (e === 'ok') return cab + `<div class="aviso ok" style="margin:0"><b>✓ Ligado ao banco da fazenda</b><br><small>Produção, sobras e estoque iguais para todos os líderes com acesso. Sem sinal, o app guarda no celular e manda depois.${nuvem.ultimo ? ` Última atualização ${quando(nuvem.ultimo)}.` : ''}</small></div>
     <button class="btn lin full" style="margin-top:12px" data-act="ct-sair">Sair da conta</button></section>
-    ${adm ? `<section class="card">${tit('rebanho', 'Quem vê')}<p class="dica" style="margin:0">Para a Ana, o Fahdo ou outro líder: no GTF Milk, Líderes → Editar → marque <b>Pode ver produção e estoque</b>. Eles entram neste app com o mesmo e-mail e senha do GTF Milk.</p></section>` : ''}
+    ${adm ? `<section class="card">${tit('rebanho', 'Quem vê')}<p class="dica" style="margin:0">Para a Ana, o Fahdo ou outro líder: no GTF Milk, Líderes → Editar → marque <b>Pode ver produção e estoque</b>. Eles entram neste app com o mesmo e-mail e senha do GTF Milk. Para quem só lança o leite (ex.: a veterinária): marque <b>Só a Produção diária (leite)</b>; essa pessoa entra só na Produção diária.</p></section>` : ''}
     ${APP.id === 'trato' ? `<section class="card">${tit('cocho', 'Envio automático dos tratadores')}${nuvem.campo === 'ok' ? `<p class="dica" style="margin:0"><b style="color:var(--brand)">✓ Recebendo</b>: o que os tratadores salvam chega sozinho aqui quando o celular deles tem internet.</p>` : nuvem.campo === 'permission-denied' && adm ? `<p class="dica" style="margin:0 0 8px">O banco ainda não aceita o envio dos tratadores. No Firebase → Firestore → Regras, cole este bloco acima de <code>// Todo o resto fica fechado.</code> e publique:</p><pre class="regra">${esc(REGRA_CAMPO)}</pre>` : `<p class="dica" style="margin:0">Conectando…</p>`}</section>` : ''}`;
   if (e === 'lendo') return cab + `<p class="dica">Conectando ao banco da fazenda…</p></section>`;
+  if (e === 'so-leite') return cab + `<div class="aviso est-al" style="margin:0"><b>Seu acesso é só da Produção diária.</b><br><small>Este login lança o leite no app Produção diária. O Trato e Estoque é dos líderes.</small></div>
+      <a class="btn pri full" href="../producao/" style="margin-top:12px;text-decoration:none;text-align:center">Abrir a Produção diária</a><button class="btn lin full" style="margin-top:10px" data-act="ct-sair">Sair</button></section>`;
   if (e === 'sem-permissao') return cab + (adm ? `<div class="aviso est-al" style="margin:0"><b>O banco ainda não aceita estes dados.</b><br><small>Falta publicar a regra no Firebase (uma vez só). Enquanto isso, tudo fica neste celular e sobe sozinho quando a regra estiver publicada.</small></div>
     <ol class="passos"><li>No computador, abra <b>console.firebase.google.com</b> → projeto <b>gtf-milk-campo</b> → Firestore Database → <b>Regras</b>.</li><li>Cole o bloco abaixo <b>antes das duas últimas linhas</b> que têm só <code>}</code>.</li><li>Toque em <b>Publicar</b> e depois em <b>Tentar de novo</b> aqui.</li></ol>${regra}`
     : `<div class="aviso est-al" style="margin:0"><b>Seu usuário ainda não tem acesso.</b><br><small>Peça ao Ivonei para marcar <b>Pode ver produção e estoque</b> para você no GTF Milk (Líderes → Editar).</small></div>`) +
@@ -1763,7 +1765,7 @@ function render() {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view ? 'page' : 'false'));
   if (view === 'lancar' && !form) abrirDia(diaSel);
   // Produção diária: só com login (assim cada dia salvo vai na hora para o banco da fazenda e não fica só no celular)
-  const parede = semLogin(); $('nav').hidden = parede;
+  const parede = semLogin() || (TRATO && nuvem.estado === 'so-leite'); $('nav').hidden = parede;
   if (parede) { $('#main').innerHTML = telaConta(); marcarNuvem(); marcarEstado(); return; }
   $('#main').innerHTML = view === 'lancar' ? avisoTrest() + avisoBanco() + telaLancar() : view === 'mes' ? telaMes() : view === 'trato' ? (TRATO ? bannerEstoque() + telaTrato() : telaTratoAbas()) : view === 'sobras' ? bannerEstoque() + telaSobras() : view === 'relatorio' ? telaRelatorio() : view === 'estoque' ? telaEstoque() : view === 'conta' ? telaConta() : telaPlanilha();
   marcarNuvem();
@@ -1977,7 +1979,7 @@ else nuvemCampo(docs => { // Produção diária: quem tratou em cada dia, do app
   gravar(K_EQTR, out);
   if (puxarTratadores() && view === 'lancar' && !conf && !document.activeElement?.matches('input,textarea')) render();
 });
-nuvemIniciar(recarregar, () => { marcarNuvem(); const p = semLogin(); if (view === 'lancar' && !p) { const tp = $('.trat-puxa'); if (tp && form) tp.outerHTML = dicaTrato(form); const e = $('#estado'); if (e && modo === 'salvo') e.outerHTML = estadoHtml(); const a = $('#aviso-banco'), h = avisoBanco(); if (a) a.outerHTML = h || ''; else if (h) $('#main').insertAdjacentHTML('afterbegin', h); } if (view === 'conta' || view === 'planilha' || p || p !== eraParede) renderSeguro(); eraParede = p; });
+nuvemIniciar(recarregar, () => { marcarNuvem(); const p = semLogin() || (TRATO && nuvem.estado === 'so-leite'); if (view === 'lancar' && !p) { const tp = $('.trat-puxa'); if (tp && form) tp.outerHTML = dicaTrato(form); const e = $('#estado'); if (e && modo === 'salvo') e.outerHTML = estadoHtml(); const a = $('#aviso-banco'), h = avisoBanco(); if (a) a.outerHTML = h || ''; else if (h) $('#main').insertAdjacentHTML('afterbegin', h); } if (view === 'conta' || view === 'planilha' || p || p !== eraParede) renderSeguro(); eraParede = p; });
 // atualização automática: ao voltar para o app, procura versão nova; quando ela assume, recarrega (sem atrapalhar quem está digitando)
 if ('serviceWorker' in navigator) {
   const tinhaSW = !!navigator.serviceWorker.controller;

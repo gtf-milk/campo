@@ -77,6 +77,7 @@ async function lider(u) {
   let q = null;
   try { const sn = await FB.getDoc(FB.doc(db, 'usuarios', u.uid)); q = sn.exists() ? sn.data() : null; } catch {}
   if (adm) { abrir(u, (q && q.nome) || 'Ivonei', u.email, 'administrador'); return; }
+  if (q && q.soLeite) { fechar('so-leite'); return; } // liberado só para a Produção diária
   if (q && q.ativo === true && q.podeProducao === true && !q.excluido) { abrir(u, q.nome || 'Líder', u.email, 'líder'); return; }
   fechar('sem-cadastro');
 }
