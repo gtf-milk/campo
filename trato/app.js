@@ -416,17 +416,33 @@ function paraForm(r) {
 }
 const sbLimpoSem = r => { const { salvoEm, alteradoEm, alteracoes, ...x } = r; return x; };
 function sbAnterior(dia) { const ks = Object.keys(sobras).filter(k => k !== dia).sort(), antes = ks.filter(k => k < dia); return antes.length ? sobras[antes[antes.length - 1]] : ks.length ? sobras[ks[0]] : null; }
+const sbCampo = lt => (lt.k === 'baixa' ? [PB, 'vbaixa'] : lt.k === 'pos' ? [PB, 'vpos'] : [lt.k, 'consumo']);
+// as vacas das sobras de hoje acompanham o trato: quando chega um trato novo (deste ou de outro celular), o número entra sozinho,
+// menos onde alguém já digitou outro número
+function sbDoTrato() {
+  const f = sb.form; if (!f || sb.modo !== 'novo' || sb.dia !== hoje()) return false;
+  const auto = f._auto || (f._auto = {}); let mudou = false;
+  for (const lt of LOTES_DIETA) {
+    const v = vacasDoTrato(lt); if (!v) continue;
+    const [k, c] = sbCampo(lt), cur = (f.lotes[k] || {})[c], ch = k + '.' + c;
+    const livre = cur == null || cur === '' || (ch in auto && String(cur) === String(auto[ch]));
+    if (!livre || String(cur) === String(v)) { if (livre) auto[ch] = v; continue; }
+    f.lotes[k] = { ...(f.lotes[k] || {}), [c]: v }; auto[ch] = v; mudou = true;
+  }
+  if (mudou) { f._herdado = true; if (sobRasc[sb.dia]) { sobRasc[sb.dia] = { ...f, _em: new Date().toISOString() }; gravar(K_SOBR, sobRasc); } }
+  return mudou;
+}
 function sbAbrir(dia) {
   sb.dia = dia; sb.conf = null;
   const r = juntaPB(sobras[dia]), rs = juntaPB(sobRasc[dia]);
   if (rs) { sb.form = JSON.parse(JSON.stringify(rs)); sb.modo = r ? 'editando' : 'novo'; }
   else if (r) { sb.form = paraForm(r); sb.modo = 'salvo'; }
   else {
-    const a = juntaPB(sbAnterior(dia)), lotes = {};
-    if (a) for (const [k, v] of Object.entries(a.lotes || {})) lotes[k] = k === PB ? { vpos: v.vpos ?? '', vbaixa: v.vbaixa ?? '' } : { consumo: v.consumo ?? '' };
+    const a = juntaPB(sbAnterior(dia)), lotes = {}, auto = {};
+    if (a) for (const [k, v] of Object.entries(a.lotes || {})) { lotes[k] = k === PB ? { vpos: v.vpos ?? '', vbaixa: v.vbaixa ?? '' } : { consumo: v.consumo ?? '' }; for (const [c, x] of Object.entries(lotes[k])) if (x !== '') auto[k + '.' + c] = x; }
     let doTrato = false;
-    if (dia === hoje()) for (const lt of LOTES_DIETA) { const v = vacasDoTrato(lt); if (v) { const [k, c] = lt.k === 'baixa' ? [PB, 'vbaixa'] : lt.k === 'pos' ? [PB, 'vpos'] : [lt.k, 'consumo']; lotes[k] = { ...(lotes[k] || {}), [c]: v }; doTrato = true; } }
-    sb.form = { lotes, obs: '', tara: taraAtual(), _herdado: !!a || doTrato }; sb.modo = 'novo';
+    if (dia === hoje()) for (const lt of LOTES_DIETA) { const v = vacasDoTrato(lt); if (v) { const [k, c] = sbCampo(lt); lotes[k] = { ...(lotes[k] || {}), [c]: v }; auto[k + '.' + c] = v; doTrato = true; } }
+    sb.form = { lotes, obs: '', tara: taraAtual(), _herdado: !!a || doTrato, _auto: auto }; sb.modo = 'novo';
   }
   sb.form._dia = dia;
 }
@@ -466,6 +482,7 @@ function sbCalcHtml(lt) {
 }
 function telaSobras() {
   if (!sb.form || sb.form._dia !== sb.dia) sbAbrir(sb.dia);
+  sbDoTrato();
   const dt = deIso(sb.dia), eHoje = sb.dia === hoje(), f = sb.form, trava = sb.modo === 'salvo';
   const inp = (lt, c, lbl, un) => `<div class="f"><label for="sb-${lt.k}-${c}">${lbl}</label><div class="unid"><input class="num" id="sb-${lt.k}-${c}" data-sb="${lt.k}.${c}" inputmode="decimal" autocomplete="off" value="${esc(((f.lotes[lt.k] || {})[c]) ?? '')}"><span>${un}</span></div></div>`;
   return `
@@ -788,6 +805,7 @@ envioIniciar(() => ({ tratos: tratosReg, sobras, baixas, equipe: (e => (e && e.d
   if (adot) gravar(K_TRREG, tratosReg);
   const eqd = equipeDia(), hj = JSON.stringify([Object.values(historico.tratos).filter(t => t.dia === hoje()).map(t => [t.id, t.vacas, t.cancelado ? 1 : 0]).sort(), eqd && [eqd.nomes, eqd.em]]); // tratos de hoje e tratadores do dia
   if (hj !== ultHoje) { ultHoje = hj; if (!dig && !$('#conf') && view !== 'conta') { render(); return; } } // outro tratador salvou: aparece aqui na hora
+  if (view === 'sobras' && dig && sbDoTrato()) for (const i of document.querySelectorAll('input[data-sb]')) { if (i === a) continue; const [k, c] = i.dataset.sb.split('.'); const v = ((sb.form.lotes[k] || {})[c]) ?? ''; if (i.value !== String(v)) i.value = v; } // digitando: só troca os números das vacas que vieram do trato
   const fo = $('.tr-outros'); if (fo) fo.outerHTML = faixaOutros();
   if (el) el.outerHTML = cartaoEnvio(); else if (!dig && !$('#conf') && view !== 'conta') render();
 }, ids => { for (const id of ids) delete tratosReg[id]; gravar(K_TRREG, tratosReg); if (trVer && ids.includes(trVer)) trVer = null; render(); },
