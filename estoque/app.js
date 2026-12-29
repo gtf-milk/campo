@@ -188,6 +188,7 @@ const tit = (k, t) => `<h2><span class="ico">${ic(k)}</span><span>${t}</span></h
 
 // ---------- telas ----------
 function avisoTrest() {
+  return ''; // aviso tirado (o Ivonei pediu): a Produção diária fica só para o leite
   if (TRATO || ler('prod.aviso.trest', false)) return '';
   return `<div class="aviso aviso-trest"><img src="../estoque/icons/icon-192.png" alt=""><span><b>Dieta, sobras e estoque mudaram de app</b><br><small>Agora ficam no app <b>Trato e Estoque</b>. Este fica só para o leite.</small><br><a class="btn amb" style="margin-top:8px;padding:8px 12px;font-size:14px" href="../estoque/">Abrir o Trato e Estoque</a> <button class="hoje-btn" data-act="trest-ok">Entendi</button></span></div>`;
 }
@@ -1709,7 +1710,7 @@ function telaConta() {
       <a class="btn pri full" href="../producao/" style="margin-top:12px;text-decoration:none;text-align:center">Abrir a Produção diária</a><button class="btn lin full" style="margin-top:10px" data-act="ct-sair">Sair</button></section>`;
   if (e === 'sem-permissao') return cab + (adm ? `<div class="aviso est-al" style="margin:0"><b>O banco ainda não aceita estes dados.</b><br><small>Falta publicar a regra no Firebase (uma vez só). Enquanto isso, tudo fica neste celular e sobe sozinho quando a regra estiver publicada.</small></div>
     <ol class="passos"><li>No computador, abra <b>console.firebase.google.com</b> → projeto <b>gtf-milk-campo</b> → Firestore Database → <b>Regras</b>.</li><li>Cole o bloco abaixo <b>antes das duas últimas linhas</b> que têm só <code>}</code>.</li><li>Toque em <b>Publicar</b> e depois em <b>Tentar de novo</b> aqui.</li></ol>${regra}`
-    : `<div class="aviso est-al" style="margin:0"><b>Seu usuário ainda não tem acesso.</b><br><small>Peça ao Ivonei para marcar <b>Pode ver produção e estoque</b> para você no GTF Milk (Líderes → Editar).</small></div>`) +
+    : `<div class="aviso est-al" style="margin:0"><b>Seu usuário ainda não tem acesso.</b><br><small>${TRATO ? 'Peça ao Ivonei para marcar <b>Pode ver produção e estoque</b> para você no GTF Milk (Líderes → Editar).' : 'Peça ao Ivonei para marcar <b>Só a Produção diária (leite)</b> para você no GTF Milk (Admin → Líderes → Editar) e salvar. Depois toque em <b>Tentar de novo</b>.'}</small></div>`) +
     `<div class="row" style="margin-top:12px"><button class="btn pri" data-act="ct-tentar">Tentar de novo</button><button class="btn lin" data-act="ct-sair">Sair</button></div></section>`;
   return cab + `<div class="aviso" style="margin:0"><b>Sem conexão com o banco agora.</b><br><small>Os dados ficam neste celular e sobem quando voltar o sinal.</small></div><div class="row" style="margin-top:12px"><button class="btn pri" data-act="ct-tentar">Tentar de novo</button><button class="btn lin" data-act="ct-sair">Sair</button></div></section>`;
 }
